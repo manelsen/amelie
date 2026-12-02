@@ -241,7 +241,7 @@ fn descrever(
     logging.Info,
     prefixo <> " Iniciando processamento para " <> privacidade.mascarar(chat_id),
   )
-  reagir(msg, "⌛", ctx.mensageiro)
+  reagir_inicio(msg, ctx.mensageiro)
   use resposta <- result.try(
     gerar() |> result.map_error(avisar_falha(chat_id, msg, ctx, _)),
   )
@@ -376,6 +376,15 @@ fn rotulo_usuario(tipo: TipoMidia, legenda: Option(String)) -> String {
     MidiaImagem, Some(l) | MidiaVideo, Some(l) | MidiaDocumento, Some(l) ->
       base <> " " <> l
     _, _ -> base
+  }
+}
+
+/// No Telegram o receptor já reage com 🤔 antes do download (para dar
+/// retorno enquanto o arquivo chega); repetir aqui seria a mesma reação.
+fn reagir_inicio(msg: Mensagem, mensageiro: MensageiroPorta) -> Nil {
+  case id_chat.canal(msg.chat_id) {
+    id_chat.CanalTelegram -> Nil
+    id_chat.CanalWhatsapp -> reagir(msg, "⌛", mensageiro)
   }
 }
 

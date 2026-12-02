@@ -3,6 +3,7 @@
 
 import dominio/acao.{MidiaAudio, MidiaImagem, MidiaVideo}
 import dominio/erro
+import dominio/id_chat
 import dominio/mensagem.{type Turno, Mensagem, TurnoAssistente, TurnoUsuario}
 import dominio/video_contexto.{VideoContexto}
 import gleam/erlang/process.{type Subject}
@@ -14,7 +15,7 @@ import helpers/fixtures
 import helpers/portas_fake.{VideoRemovido, VideoSalvo}
 import portas/historico_porta.{type HistoricoPorta, HistoricoPorta}
 import portas/ia_porta.{type IAPorta, IAPorta}
-import portas/mensageiro_porta.{type MensageiroPorta}
+import portas/mensageiro_porta.{type MensageiroPorta, MensageiroPorta}
 import portas/video_contexto_porta.{type VideoContextoPorta}
 import shell/fila_midia
 import shell/metricas
@@ -314,4 +315,58 @@ pub fn job_que_quebra_avisa_e_nao_derruba_a_fila_test() {
   aviso |> should.equal(fila_midia.aviso_falha_midia)
   let assert Ok(#(_, descricao)) = process.receive(envios, espera_ms)
   descricao |> should.equal("Um gato.")
+}
+
+// ---------------------------------------------------------------------------
+// Reações — no Telegram o receptor já reagiu antes do download
+// ---------------------------------------------------------------------------
+
+fn mensageiro_reacoes(ref: Subject(String)) -> MensageiroPorta {
+  MensageiroPorta(
+    enviar: fn(_, _) { Ok(Nil) },
+    enviar_citando: fn(_, _, _, _) { Ok(Nil) },
+    reagir: fn(_, _, _, emoji) {
+      process.send(ref, emoji)
+      Ok(Nil)
+    },
+  )
+}
+
+fn reacoes_de(msg: mensagem.Mensagem) -> List(String) {
+  let reacoes = process.new_subject()
+  let assert Ok(filas) = fila_midia.iniciar_todas()
+  let ctx =
+    contexto(
+      portas_fake.ia_ok("Um gato."),
+      mensageiro_reacoes(reacoes),
+      portas_fake.historico_vazio(),
+      portas_fake.video_contexto_noop(),
+    )
+  fila_midia.enfileirar(filas, msg.chat_id, msg, MidiaImagem, ctx)
+  |> should.be_ok
+  coletar(reacoes, [])
+}
+
+fn coletar(ref: Subject(String), acc: List(String)) -> List(String) {
+  case process.receive(ref, 500) {
+    Ok(emoji) -> coletar(ref, [emoji, ..acc])
+    Error(Nil) -> list.reverse(acc)
+  }
+}
+
+pub fn whatsapp_reage_ao_iniciar_e_ao_concluir_test() {
+  reacoes_de(fixtures.mensagem_imagem())
+  |> should.equal(["⌛", "🆗"])
+}
+
+pub fn telegram_nao_repete_reacao_de_espera_test() {
+  let tg = id_chat.telegram(860)
+  Mensagem(
+    ..fixtures.mensagem_imagem(),
+    chat_id: tg,
+    remetente: tg,
+    message_id: Some("10"),
+  )
+  |> reacoes_de
+  |> should.equal(["🆗"])
 }
