@@ -74,6 +74,7 @@ pub fn consultar_status(chat_id: IdChat, portas: Portas) -> Result(Nil, Erro) {
     Error(_) -> "🔴 Inacessível"
   }
   let estado = metricas.consultar(portas.metricas)
+  let resumo = metricas.consultar_resumo(portas.metricas)
   let total_midias =
     estado.imagens
     + estado.audios
@@ -98,6 +99,20 @@ pub fn consultar_status(chat_id: IdChat, portas: Portas) -> Result(Nil, Erro) {
       <> " MB`\n"
       <> "• Processos OTP: `"
       <> int.to_string(metricas.contagem_processos())
+      <> "`\n\n"
+      <> "*Histórico de recursos:*\n"
+      <> "• RAM pico/vale: `"
+      <> int.to_string(resumo.mem_pico_mb)
+      <> " MB` / `"
+      <> int.to_string(resumo.mem_vale_mb)
+      <> " MB`\n"
+      <> "• Disco pico/vale: `"
+      <> int.to_string(resumo.disco_pico_mb)
+      <> " MB` / `"
+      <> int.to_string(resumo.disco_vale_mb)
+      <> " MB`\n"
+      <> "• Amostras: `"
+      <> int.to_string(resumo.amostras)
       <> "`\n\n"
       <> "*Mensagens & Mídia:*\n"
       <> "• Mensagens processadas: `"
