@@ -258,9 +258,15 @@ fn descrever(
 /// usuário só veria o ⌛ parado. Vai pela entrega auditada: se a sessão
 /// estiver fora, a fila offline o entrega depois. Falha de entrega da
 /// descrição não passa por aqui: a fila offline reenvia a própria resposta.
-pub const aviso_falha_midia = "⚠️ Não consegui processar sua mídia. Tente enviar novamente."
+pub const aviso_falha_midia =
+  "⚠️ Não consegui processar sua mídia. Tente enviar novamente."
 
-fn avisar_falha(chat_id: IdChat, msg: Mensagem, ctx: Contexto, e: Erro) -> Erro {
+fn avisar_falha(
+  chat_id: IdChat,
+  msg: Mensagem,
+  ctx: Contexto,
+  e: Erro,
+) -> Erro {
   reagir(msg, "⚠️", ctx.mensageiro)
   entrega_auditada.enviar(
     chat_id,
@@ -303,7 +309,11 @@ fn descrever_video(
   }
 }
 
-fn prompt_video(cfg: Config, legenda: Option(String), caminho: String) -> String {
+fn prompt_video(
+  cfg: Config,
+  legenda: Option(String),
+  caminho: String,
+) -> String {
   let eh_sticker_animado =
     legenda
     |> option.unwrap("")

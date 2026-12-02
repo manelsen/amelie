@@ -5,7 +5,8 @@ import gleam/result
 import portas/grupo_porta.{type GrupoPorta, GrupoPorta}
 import sqlight
 
-const schema = "CREATE TABLE IF NOT EXISTS grupos (
+const schema =
+  "CREATE TABLE IF NOT EXISTS grupos (
   chat_id TEXT PRIMARY KEY,
   nome TEXT NOT NULL,
   last_seen INTEGER NOT NULL

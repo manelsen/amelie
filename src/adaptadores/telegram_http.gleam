@@ -239,7 +239,8 @@ pub fn campos_parte(
 
 /// Enviado quando parte da resposta já chegou e o restante não passou: sem
 /// ele o usuário ficaria com a resposta cortada sem saber.
-pub const aviso_envio_parcial = "⚠️ Não consegui enviar o restante desta resposta."
+pub const aviso_envio_parcial =
+  "⚠️ Não consegui enviar o restante desta resposta."
 
 /// Esperas entre as tentativas de uma parte que não é a primeira.
 const esperas_parte_ms = [1000, 2000]

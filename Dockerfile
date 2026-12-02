@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o bridge .
 
 # ---------------------------------------------------------------------------
 # Stage 2: Build da aplicação Gleam
-FROM ghcr.io/gleam-lang/gleam:v1.15.0-erlang-alpine AS gleam-builder
+FROM ghcr.io/gleam-lang/gleam:v1.19.2-erlang-alpine AS gleam-builder
 
 WORKDIR /app
 
@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/root/.cache/ccache \
 
 # ---------------------------------------------------------------------------
 # Stage 3: Imagem final — mesma base Erlang do builder (evita mismatch de OTP)
-FROM ghcr.io/gleam-lang/gleam:v1.15.0-erlang-alpine
+FROM ghcr.io/gleam-lang/gleam:v1.19.2-erlang-alpine
 
 RUN apk add --no-cache sqlite-libs ca-certificates python3 py3-pillow ffmpeg libwebp-tools su-exec \
     && addgroup -S amelie \

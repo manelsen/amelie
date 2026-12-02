@@ -8,7 +8,8 @@ import gleam/result
 import portas/prompt_porta.{type PromptPorta, PromptPorta}
 import sqlight
 
-const schema = "CREATE TABLE IF NOT EXISTS prompts (
+const schema =
+  "CREATE TABLE IF NOT EXISTS prompts (
   chat_id TEXT NOT NULL,
   nome TEXT NOT NULL,
   texto TEXT NOT NULL,

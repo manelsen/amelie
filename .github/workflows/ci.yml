@@ -20,11 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Mesmas versões da imagem do Dockerfile (gleam:v1.15.0-erlang).
+      # Mesmas versões da imagem do Dockerfile (gleam:v1.19.2-erlang).
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
           otp-version: "28"
-          gleam-version: "1.15.0"
+          gleam-version: "1.19.2"
           rebar3-version: "3"
 
       # ffprobe: usado pelo FFI de vídeo e pelo teste de segurança dele.

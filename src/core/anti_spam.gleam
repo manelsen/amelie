@@ -31,7 +31,8 @@ pub const recarga_por_segundo: Float = 0.16666666666666666
 pub const divida_maxima_tokens: Float = 20.0
 
 /// Aviso enviado na primeira mídia adiada de uma rajada.
-pub const aviso_midias_adiadas: String = "📥 Recebi muitas mídias de uma vez. Vou descrevendo uma por uma, no meu ritmo; pode levar alguns minutos."
+pub const aviso_midias_adiadas: String =
+  "📥 Recebi muitas mídias de uma vez. Vou descrevendo uma por uma, no meu ritmo; pode levar alguns minutos."
 
 /// Janela para detecção de rajada de flood de texto: 8 mensagens em até 5 s.
 pub const janela_flood_ms: Int = 5000
@@ -65,7 +66,8 @@ pub const limite_diario_mensagens: Int = 300
 pub const dia_ms: Int = 86_400_000
 
 /// Aviso enviado uma única vez quando o chat atinge o teto diário.
-pub const aviso_limite_diario: String = "📅 Você atingiu o limite diário de mensagens da Amélie. O contador zera à meia-noite (UTC)."
+pub const aviso_limite_diario: String =
+  "📅 Você atingiu o limite diário de mensagens da Amélie. O contador zera à meia-noite (UTC)."
 
 // ---------------------------------------------------------------------------
 // Tipos de Domínio

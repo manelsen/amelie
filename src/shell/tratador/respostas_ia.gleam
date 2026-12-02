@@ -195,7 +195,11 @@ fn encerrar_contexto_video(
   apagar_video_no_provedor(uri, cfg, portas)
 }
 
-pub fn apagar_video_no_provedor(uri: String, cfg: Config, portas: Portas) -> Nil {
+pub fn apagar_video_no_provedor(
+  uri: String,
+  cfg: Config,
+  portas: Portas,
+) -> Nil {
   despachante_ia.deletar_arquivo(portas.despachante_ia, uri, cfg.provedor)
   |> sistema.registrar_falha("Falha ao apagar vídeo no provedor de IA")
 }
