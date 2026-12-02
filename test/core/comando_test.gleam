@@ -1,6 +1,8 @@
 import core/comando/despachante
 import core/processador
-import dominio/acao.{EnviarResposta, SalvarConfig}
+import dominio/acao.{
+  EnviarResposta, ResetarWhatsApp, SalvarConfig, SolicitarPareamento,
+}
 import dominio/config.{Config}
 import gleeunit/should
 import helpers/fixtures
@@ -45,4 +47,26 @@ pub fn processar_comando_video_acentuado_test() {
   let assert Ok([SalvarConfig(a), EnviarResposta(_, _)]) =
     processador.processar(msg, fixtures.config_padrao(), [])
   a.video_ativo |> should.be_false
+}
+
+pub fn processar_texto_legenda_on_sem_ponto_test() {
+  let msg = fixtures.mensagem_texto("legenda on")
+  let assert Ok([SalvarConfig(nova), EnviarResposta(_, texto)]) =
+    processador.processar(msg, cfg(False), [])
+  nova.legenda_ativo |> should.be_true
+  texto |> should.equal("Legenda ativada.")
+}
+
+pub fn aliases_pair_whatsapp_e_reset_whatsapp_no_despachante_test() {
+  let msg_pair = fixtures.mensagem_texto("pair 5531999990000")
+  let assert Ok([SolicitarPareamento(_, "5531999990000")]) =
+    processador.processar(msg_pair, fixtures.config_padrao(), [])
+
+  let msg_wa = fixtures.mensagem_texto(".whatsapp")
+  let assert Ok([SolicitarPareamento(_, "")]) =
+    processador.processar(msg_wa, fixtures.config_padrao(), [])
+
+  let msg_reset = fixtures.mensagem_texto("reset-whatsapp")
+  let assert Ok([ResetarWhatsApp(_, "")]) =
+    processador.processar(msg_reset, fixtures.config_padrao(), [])
 }

@@ -186,3 +186,35 @@ pub fn com_ponto_aceita_qualquer_argumento_test() {
   validacao.parsear_comando(".reset minha conversa")
   |> should.equal(Ok(#("reset", "minha conversa")))
 }
+
+pub fn sem_ponto_legenda_on_off_funciona_test() {
+  validacao.parsear_comando("legenda on")
+  |> should.equal(Ok(#("legenda", "on")))
+  validacao.parsear_comando("Legenda OFF")
+  |> should.equal(Ok(#("legenda", "OFF")))
+  validacao.parsear_comando("legenda")
+  |> should.equal(Ok(#("legenda", "")))
+}
+
+pub fn aliases_parear_whatsapp_e_reset_whatsapp_test() {
+  validacao.parsear_comando("pair 5531999990000")
+  |> should.equal(Ok(#("pair", "5531999990000")))
+  validacao.parsear_comando("whatsapp 5531999990000")
+  |> should.equal(Ok(#("whatsapp", "5531999990000")))
+  validacao.parsear_comando(".whatsapp")
+  |> should.equal(Ok(#("whatsapp", "")))
+  validacao.parsear_comando("reset-whatsapp")
+  |> should.equal(Ok(#("reset-whatsapp", "")))
+  // Palavra solta "whatsapp" sem ponto nem número não é capturada como comando.
+  validacao.parsear_comando("whatsapp")
+  |> should.be_error
+}
+
+pub fn comando_com_arroba_bot_e_ponto_isolado_test() {
+  validacao.parsear_comando("/start@AmelieBot")
+  |> should.equal(Ok(#("start", "")))
+  validacao.parsear_comando(".")
+  |> should.be_error
+  validacao.parsear_comando("/")
+  |> should.be_error
+}

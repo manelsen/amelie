@@ -188,23 +188,7 @@ fn parece_video(mime: String, nome: String) -> Bool {
 }
 
 pub fn parsear_texto_ou_comando(raw_text: String) -> mensagem.Conteudo {
-  let trimmed = string.trim(raw_text)
-  case trimmed {
-    "/" <> rest | "." <> rest -> {
-      let rest = string.trim(rest)
-      let #(nome, args) = case string.split_once(rest, " ") {
-        Ok(#(n, a)) -> #(n, string.trim(a))
-        Error(_) -> #(rest, "")
-      }
-      // Remove @botname de comandos como "/start@AmelieBot"
-      let nome_limpo = case string.split_once(nome, "@") {
-        Ok(#(n, _)) -> n
-        Error(_) -> nome
-      }
-      mensagem.Comando(string.lowercase(nome_limpo), args)
-    }
-    _ -> mensagem.Texto(trimmed)
-  }
+  mensagem.parsear_texto_ou_comando(raw_text)
 }
 
 fn update_telegram_decoder() -> decode.Decoder(UpdateTelegram) {
@@ -212,7 +196,7 @@ fn update_telegram_decoder() -> decode.Decoder(UpdateTelegram) {
   use message <- decode.optional_field(
     "message",
     None,
-    mensagem_telegram_decoder() |> decode.map(Some),
+    decode.optional(mensagem_telegram_decoder()),
   )
   decode.success(UpdateTelegram(update_id: update_id, message: message))
 }
@@ -246,14 +230,18 @@ fn arquivo_com_mime_decoder(mime: String) -> decode.Decoder(ArquivoTelegram) {
   use tamanho <- decode.optional_field(
     "file_size",
     None,
-    decode.int |> decode.map(Some),
+    decode.optional(decode.int),
   )
   decode.success(ArquivoTelegram(file_id:, mime:, tamanho:))
 }
 
 fn documento_decoder() -> decode.Decoder(#(ArquivoTelegram, String)) {
   use arquivo <- decode.then(arquivo_decoder("application/octet-stream"))
-  use file_name <- decode.optional_field("file_name", "", decode.string)
+  use file_name <- decode.optional_field(
+    "file_name",
+    "",
+    decode.optional(decode.string) |> decode.map(option.unwrap(_, "")),
+  )
   decode.success(#(arquivo, file_name))
 }
 
@@ -263,7 +251,7 @@ fn sticker_decoder() -> decode.Decoder(#(String, String, Option(String))) {
   use emoji <- decode.optional_field(
     "emoji",
     None,
-    decode.string |> decode.map(Some),
+    decode.optional(decode.string),
   )
   let mime = case is_video {
     True -> "video/webm"
@@ -280,57 +268,57 @@ fn mensagem_telegram_decoder() -> decode.Decoder(MensagemTelegram) {
   use from_id <- decode.optional_field(
     "from",
     None,
-    decode.at(["id"], decode.int) |> decode.map(Some),
+    decode.optional(decode.at(["id"], decode.int)),
   )
   use text <- decode.optional_field(
     "text",
     None,
-    decode.string |> decode.map(Some),
+    decode.optional(decode.string),
   )
   use caption <- decode.optional_field(
     "caption",
     None,
-    decode.string |> decode.map(Some),
+    decode.optional(decode.string),
   )
   use photo_file_id <- decode.optional_field(
     "photo",
     None,
-    foto_decoder() |> decode.map(Some),
+    decode.optional(foto_decoder()),
   )
   use voice <- decode.optional_field(
     "voice",
     None,
-    arquivo_decoder("audio/ogg") |> decode.map(Some),
+    decode.optional(arquivo_decoder("audio/ogg")),
   )
   use audio <- decode.optional_field(
     "audio",
     None,
-    arquivo_decoder("audio/mpeg") |> decode.map(Some),
+    decode.optional(arquivo_decoder("audio/mpeg")),
   )
   use video <- decode.optional_field(
     "video",
     None,
-    arquivo_decoder("video/mp4") |> decode.map(Some),
+    decode.optional(arquivo_decoder("video/mp4")),
   )
   use video_note <- decode.optional_field(
     "video_note",
     None,
-    arquivo_com_mime_decoder("video/mp4") |> decode.map(Some),
+    decode.optional(arquivo_com_mime_decoder("video/mp4")),
   )
   use animation <- decode.optional_field(
     "animation",
     None,
-    arquivo_com_mime_decoder("video/mp4") |> decode.map(Some),
+    decode.optional(arquivo_com_mime_decoder("video/mp4")),
   )
   use document <- decode.optional_field(
     "document",
     None,
-    documento_decoder() |> decode.map(Some),
+    decode.optional(documento_decoder()),
   )
   use sticker <- decode.optional_field(
     "sticker",
     None,
-    sticker_decoder() |> decode.map(Some),
+    decode.optional(sticker_decoder()),
   )
   decode.success(MensagemTelegram(
     message_id: message_id,

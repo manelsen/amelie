@@ -263,23 +263,31 @@ fn aguardar_video_ativo(api_key: String, uri: String) -> Result(Nil, Erro) {
   aguardar_arquivo_ativo(api_key, uri, "vídeo")
 }
 
+pub type EstadoArquivo {
+  ArquivoAtivo
+  ArquivoProcessando
+  ArquivoFalhou
+}
+
+pub fn interpretar_estado_arquivo(body: String) -> EstadoArquivo {
+  let decoder =
+    decode.one_of(decode.at(["state"], decode.string), or: [
+      decode.at(["file", "state"], decode.string),
+    ])
+  case json.parse(body, decoder) {
+    Ok("ACTIVE") -> ArquivoAtivo
+    Ok("FAILED") -> ArquivoFalhou
+    _ -> ArquivoProcessando
+  }
+}
+
 fn aguardar_arquivo_ativo(
   api_key: String,
   uri: String,
   tipo: String,
 ) -> Result(Nil, Erro) {
-  aguardar_loop(api_key, uri, 20, tipo)
-}
-
-fn aguardar_loop(
-  api_key: String,
-  uri: String,
-  restantes: Int,
-  tipo: String,
-) -> Result(Nil, Erro) {
-  case restantes {
-    0 -> Error(erro.ErroUpload("timeout aguardando " <> tipo <> " ficar ativo"))
-    n -> {
+  aguardar_loop_com(
+    fn() {
       use req <- result.try(
         requisicao_gemini(uri, api_key)
         |> result.map_error(fn(_) {
@@ -292,26 +300,48 @@ fn aguardar_loop(
           erro.ErroUpload("falha ao verificar status do " <> tipo)
         }),
       )
-      case resp.status {
+      Ok(#(resp.status, resp.body))
+    },
+    process.sleep,
+    20,
+    tipo,
+  )
+}
+
+pub fn aguardar_loop_com(
+  consultar: fn() -> Result(#(Int, String), Erro),
+  dormir: fn(Int) -> Nil,
+  restantes: Int,
+  tipo: String,
+) -> Result(Nil, Erro) {
+  case restantes {
+    0 -> Error(erro.ErroUpload("timeout aguardando " <> tipo <> " ficar ativo"))
+    n -> {
+      use #(status, body) <- result.try(consultar())
+      case status {
         200 ->
-          case string.contains(resp.body, "\"ACTIVE\"") {
-            True -> Ok(Nil)
-            False -> {
-              process.sleep(3000)
-              aguardar_loop(api_key, uri, n - 1, tipo)
+          case interpretar_estado_arquivo(body) {
+            ArquivoAtivo -> Ok(Nil)
+            ArquivoFalhou ->
+              Error(erro.ErroMidia(
+                "falha ao processar " <> tipo <> " no provedor",
+              ))
+            ArquivoProcessando -> {
+              dormir(3000)
+              aguardar_loop_com(consultar, dormir, n - 1, tipo)
             }
           }
         // 5xx são transitórios — retentar
         s if s >= 500 -> {
-          process.sleep(3000)
-          aguardar_loop(api_key, uri, n - 1, tipo)
+          dormir(3000)
+          aguardar_loop_com(consultar, dormir, n - 1, tipo)
         }
-        status ->
+        outro ->
           Error(erro.ErroUpload(
             "status inesperado ao ativar "
             <> tipo
             <> ": "
-            <> int.to_string(status),
+            <> int.to_string(outro),
           ))
       }
     }

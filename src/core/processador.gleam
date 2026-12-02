@@ -96,7 +96,7 @@ fn processar_texto(
             False -> {
               let msg_explicativa =
                 "👋 Olá! Eu sou a Amélie, especializada na análise e acessibilidade de mídias (áudios, imagens, vídeos e documentos).\n\n"
-                <> "Para iniciar uma conversa, envie uma mídia (áudio, foto, vídeo ou documento) ou um link de vídeo. "
+                <> "Para iniciar uma conversa, envie uma mídia (áudio, foto, vídeo, figurinha ou documento) ou o link de uma página. "
                 <> "Não atuo como assistente geral de texto ou programação."
               Ok([EnviarResposta(para: config.chat_id, corpo: msg_explicativa)])
             }
@@ -125,10 +125,12 @@ pub fn tem_midia_no_historico(historico: List(Turno)) -> Bool {
         || string.contains(conteudo, "http://")
         || string.contains(conteudo, "https://")
       mensagem.TurnoAssistente(conteudo) ->
-        string.contains(conteudo, "Audiodescrição da imagem")
-        || string.contains(conteudo, "Transcrição do áudio")
-        || string.contains(conteudo, "Audiodescrição do vídeo")
-        || string.contains(conteudo, "Transcrição do vídeo")
+        string.contains(conteudo, montador.inicio_imagem)
+        || string.contains(conteudo, montador.inicio_audio)
+        || string.contains(conteudo, montador.inicio_video)
+        || string.contains(conteudo, montador.inicio_transcricao_video)
+        || string.contains(conteudo, montador.inicio_documento)
+        || string.contains(conteudo, montador.inicio_sticker)
     }
   })
 }

@@ -571,3 +571,18 @@ pub fn parsear_evento_documento_extensao_maiuscula_vira_video_test() {
     _ -> should.fail()
   }
 }
+
+pub fn parsear_evento_tolera_campos_opcionais_null_test() {
+  let json =
+    "{\"update_id\":4013,\"message\":{\"message_id\":92,\"date\":1700000000,\"chat\":{\"id\":998877,\"type\":\"private\"},\"from\":null,\"caption\":null,\"photo\":null,\"voice\":null,\"text\":\"  . ajuda  \"}}"
+    |> bit_array.from_string
+
+  let assert Ok(Some(msg)) = telegram_webhook.parsear_update(json)
+  msg.legenda |> should.equal(None)
+  msg.corpo |> should.equal(Comando("ajuda", ""))
+
+  let sem_msg =
+    "{\"update_id\":4014,\"message\":null}"
+    |> bit_array.from_string
+  let assert Ok(None) = telegram_webhook.parsear_update(sem_msg)
+}

@@ -218,29 +218,30 @@ pub fn pedir_codigo_pareamento(
   let body =
     json.object([#("phone", json.string(phone))])
     |> json.to_string
-  let req =
+  use base_req <- result.try(
     request.to(conexao.url <> "/pair-phone")
-    |> result.unwrap(request.new())
+    |> result.replace_error("URL do bridge inválida"),
+  )
+  let req =
+    base_req
     |> request.set_method(http.Post)
     |> request.set_header("content-type", "application/json")
     |> request.set_body(body)
   case httpc.send(autenticar(req, conexao)) {
     Error(err) -> Error(descrever_erro_transporte(err))
     Ok(resp) -> {
-      let decoder_sucesso = {
-        use code <- decode.field("code", decode.string)
-        decode.success(code)
-      }
-      let decoder_erro = {
-        use err <- decode.field("error", decode.string)
-        decode.success(err)
-      }
-      case json.parse(resp.body, decoder_sucesso) {
-        Ok(code) -> Ok(code)
-        Error(_) ->
+      let decoder_sucesso = decode.at(["code"], decode.string)
+      let decoder_erro = decode.at(["error"], decode.string)
+      case resp.status {
+        200 ->
+          case json.parse(resp.body, decoder_sucesso) {
+            Ok(code) if code != "" -> Ok(code)
+            _ -> Error("resposta sem código de pareamento")
+          }
+        status ->
           case json.parse(resp.body, decoder_erro) {
             Ok(msg) -> Error(msg)
-            Error(_) -> Error("status " <> int.to_string(resp.status))
+            Error(_) -> Error("status " <> int.to_string(status))
           }
       }
     }
@@ -254,9 +255,12 @@ pub fn resetar_sessao(conexao: Conexao, phone: String) -> Result(Nil, String) {
       json.object([#("phone", json.string(p))])
       |> json.to_string
   }
-  let req =
+  use base_req <- result.try(
     request.to(conexao.url <> "/reset-session")
-    |> result.unwrap(request.new())
+    |> result.replace_error("URL do bridge inválida"),
+  )
+  let req =
+    base_req
     |> request.set_method(http.Post)
     |> request.set_header("content-type", "application/json")
     |> request.set_body(body)
@@ -265,7 +269,11 @@ pub fn resetar_sessao(conexao: Conexao, phone: String) -> Result(Nil, String) {
     Ok(resp) -> {
       case resp.status {
         200 -> Ok(Nil)
-        status -> Error("status " <> int.to_string(status))
+        status ->
+          case json.parse(resp.body, decode.at(["error"], decode.string)) {
+            Ok(msg) -> Error(msg)
+            Error(_) -> Error("status " <> int.to_string(status))
+          }
       }
     }
   }

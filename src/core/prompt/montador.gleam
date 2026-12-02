@@ -119,6 +119,18 @@ fn sem_introducao() -> String {
   "\nNão use introduções conversacionais como \"Olá! Sou Amélie\" ou \"Estou aqui para ajudar\". Vá direto ao conteúdo."
 }
 
+pub const inicio_imagem = "Audiodescrição da imagem"
+
+pub const inicio_audio = "Transcrição do áudio"
+
+pub const inicio_video = "Audiodescrição do vídeo"
+
+pub const inicio_transcricao_video = "Transcrição do vídeo"
+
+pub const inicio_documento = "Descrição do documento"
+
+pub const inicio_sticker = "Audiodescrição do sticker"
+
 pub fn montar_para_imagem(config: Config, legenda: Option(String)) -> String {
   let contexto = case config.prompt_sistema {
     Some(p) -> p <> "\n\n"
@@ -138,7 +150,9 @@ pub fn montar_para_imagem(config: Config, legenda: Option(String)) -> String {
   <> sufixo_modo(config)
   <> sufixo_legenda(legenda)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \"Audiodescrição da imagem\" e finalize com \"Fim da audiodescrição\"."
+  <> "\nInicie sua resposta exatamente com \""
+  <> inicio_imagem
+  <> "\" e finalize com \"Fim da audiodescrição\"."
 }
 
 pub fn montar_para_audio(config: Config) -> String {
@@ -156,7 +170,9 @@ pub fn montar_para_audio(config: Config) -> String {
   <> "\n4. NÃO inclua resumo, análise, comentários, descrições do áudio ou formatação markdown."
   <> "\n5. NÃO inclua timestamps."
   <> "\n6. NÃO cumprimente ou se apresente."
-  <> "\n7. Inicie a resposta exatamente com \"Transcrição do áudio\" seguido de quebra de linha."
+  <> "\n7. Inicie a resposta exatamente com \""
+  <> inicio_audio
+  <> "\" seguido de quebra de linha."
   <> "\n8. Finalize exatamente com \"Fim da transcrição\"."
 }
 
@@ -194,7 +210,9 @@ pub fn montar_para_video_com_audio(
   <> sufixo_modo(config)
   <> sufixo_legenda(legenda)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \"Audiodescrição do vídeo\" e finalize com \"Fim da audiodescrição\"."
+  <> "\nInicie sua resposta exatamente com \""
+  <> inicio_video
+  <> "\" e finalize com \"Fim da audiodescrição\"."
 }
 
 pub fn montar_para_legenda(config: Config) -> String {
@@ -211,7 +229,9 @@ pub fn montar_para_legenda(config: Config) -> String {
   <> "\n- Transcreva textos visíveis na tela que complementem o áudio."
   <> "\n- Se o vídeo for mudo ou não tiver áudio, informe que não há trilha sonora audível."
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \"Transcrição do vídeo\" e finalize com \"Fim da transcrição\"."
+  <> "\nInicie sua resposta exatamente com \""
+  <> inicio_transcricao_video
+  <> "\" e finalize com \"Fim da transcrição\"."
 }
 
 pub fn montar_para_documento(
@@ -241,7 +261,9 @@ pub fn montar_para_documento(
   <> sufixo_modo(config)
   <> sufixo_legenda(legenda)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \"Descrição do documento\" e finalize com \"Fim da descrição\"."
+  <> "\nInicie sua resposta exatamente com \""
+  <> inicio_documento
+  <> "\" e finalize com \"Fim da descrição\"."
 }
 
 pub fn montar_para_sticker(
@@ -262,7 +284,9 @@ pub fn montar_para_sticker(
   <> sufixo_modo(config)
   <> sufixo_contexto_sticker(contexto_sticker)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \"Audiodescrição do sticker\" e finalize com \"Fim da audiodescrição\"."
+  <> "\nInicie sua resposta exatamente com \""
+  <> inicio_sticker
+  <> "\" e finalize com \"Fim da audiodescrição\"."
 }
 
 pub fn montar_para_sticker_animado(
@@ -284,7 +308,9 @@ pub fn montar_para_sticker_animado(
   <> sufixo_modo(config)
   <> sufixo_contexto_sticker(contexto_sticker)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \"Audiodescrição do sticker\" e finalize com \"Fim da audiodescrição\"."
+  <> "\nInicie sua resposta exatamente com \""
+  <> inicio_sticker
+  <> "\" e finalize com \"Fim da audiodescrição\"."
 }
 
 pub fn montar_followup_video(

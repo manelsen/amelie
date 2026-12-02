@@ -89,7 +89,11 @@ restore_env(Name, false) -> os:unsetenv(Name);
 restore_env(Name, Value) -> os:putenv(Name, Value).
 
 with_env(Name, Value, F) ->
-    Key = binary_to_list(Name),
+    Key = unicode:characters_to_list(Name, utf8),
     Previous = os:getenv(Key),
-    true = os:putenv(Key, binary_to_list(Value)),
+    Encoded = case file:native_name_encoding() of
+        utf8 -> unicode:characters_to_list(Value, utf8);
+        latin1 -> binary_to_list(Value)
+    end,
+    true = os:putenv(Key, Encoded),
     try F() after restore_env(Key, Previous) end.
