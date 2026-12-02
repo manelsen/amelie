@@ -43,7 +43,8 @@ const idade_maxima_mensagem_s = 172_800
 
 const aviso_restrito = "⛔ Comando restrito ao administrador."
 
-const aviso_erro_generico = "⚠️ Desculpe, ocorreu um erro ao processar sua mensagem. Tente novamente."
+const aviso_erro_generico =
+  "⚠️ Desculpe, ocorreu um erro ao processar sua mensagem. Tente novamente."
 
 /// Como a mensagem chegou: no ritmo do usuário ou em lote, depois de a
 /// Amélie ficar fora do ar. Só muda a regra de anti-spam.
@@ -243,7 +244,8 @@ const max_midias_adiadas = 100
 /// Só enfileirar na fila de mídia; o job em si tem teto próprio lá.
 const tempo_maximo_adiada_ms = 60_000
 
-pub const aviso_adiadas_lotado = "⏳ Estou com muitas mídias na fila agora e não consegui guardar esta. Por favor, reenvie daqui a alguns minutos."
+pub const aviso_adiadas_lotado =
+  "⏳ Estou com muitas mídias na fila agora e não consegui guardar esta. Por favor, reenvie daqui a alguns minutos."
 
 fn avisar_limite(
   motivo: String,

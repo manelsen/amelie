@@ -182,7 +182,10 @@ pub fn desbloquear_chat(
   }
 }
 
-pub fn consultar_spammers(chat_id: IdChat, portas: Portas) -> Result(Nil, Erro) {
+pub fn consultar_spammers(
+  chat_id: IdChat,
+  portas: Portas,
+) -> Result(Nil, Erro) {
   let texto = case portas.spammers.listar_top(10) {
     Ok([]) -> "🛡️ *Anti-Spam:* Nenhum incidente registrado no banco de dados."
     Ok(lista) ->

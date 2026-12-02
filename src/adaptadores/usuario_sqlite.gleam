@@ -8,7 +8,8 @@ import gleam/result
 import portas/usuario_porta.{type UsuarioPorta, UsuarioPorta}
 import sqlight
 
-const schema = "CREATE TABLE IF NOT EXISTS usuarios (
+const schema =
+  "CREATE TABLE IF NOT EXISTS usuarios (
   chat_id TEXT PRIMARY KEY,
   last_seen INTEGER NOT NULL
 )"

@@ -10,7 +10,8 @@ import gleam/result
 import portas/video_contexto_porta.{type VideoContextoPorta, VideoContextoPorta}
 import sqlight
 
-const schema = "CREATE TABLE IF NOT EXISTS video_contexto (
+const schema =
+  "CREATE TABLE IF NOT EXISTS video_contexto (
   chat_id TEXT PRIMARY KEY,
   uri TEXT NOT NULL,
   perguntas_restantes INTEGER NOT NULL DEFAULT 2,

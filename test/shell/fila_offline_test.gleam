@@ -310,7 +310,8 @@ pub fn retry_descarta_imediatamente_em_erro_definitivo_test() {
 // Sessão do WhatsApp fora do ar
 // ---------------------------------------------------------------------------
 
-const erro_logout = "whatsmeow retornou status 503 [whatsapp_logged_out]: sessão removida pelo WhatsApp"
+const erro_logout =
+  "whatsmeow retornou status 503 [whatsapp_logged_out]: sessão removida pelo WhatsApp"
 
 pub fn classificacao_erro_sessao_test() {
   fila_offline.e_erro_sessao(erro.ErroComunicacao(erro_logout))

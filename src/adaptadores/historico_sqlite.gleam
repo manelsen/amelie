@@ -11,7 +11,8 @@ import gleam/string
 import portas/historico_porta.{type HistoricoPorta, HistoricoPorta}
 import sqlight
 
-const schema = "CREATE TABLE IF NOT EXISTS historico (
+const schema =
+  "CREATE TABLE IF NOT EXISTS historico (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id TEXT NOT NULL,
   papel TEXT NOT NULL,
@@ -25,7 +26,8 @@ const schema = "CREATE TABLE IF NOT EXISTS historico (
 /// `.resumo` resume o que estiver guardado.
 pub const turnos_guardados_por_chat = 200
 
-const schema_idx = "CREATE INDEX IF NOT EXISTS idx_historico_chat
+const schema_idx =
+  "CREATE INDEX IF NOT EXISTS idx_historico_chat
   ON historico (chat_id, id)"
 
 pub fn criar(conn: sqlight.Connection) -> HistoricoPorta {
@@ -38,7 +40,10 @@ pub fn criar(conn: sqlight.Connection) -> HistoricoPorta {
   )
 }
 
-fn obter(conn: sqlight.Connection, chat_id: IdChat) -> Result(List(Turno), Erro) {
+fn obter(
+  conn: sqlight.Connection,
+  chat_id: IdChat,
+) -> Result(List(Turno), Erro) {
   let sql =
     "SELECT papel, conteudo FROM historico
      WHERE chat_id = ?

@@ -108,7 +108,11 @@ pub fn responder(
 /// Aviso direto pelo mensageiro, sem auditoria: recusas, avisos de limite e
 /// respostas administrativas. Uma falha de envio vai para o log e não vira
 /// erro da mensagem, porque o usuário não teria como receber o aviso de erro.
-pub fn avisar(para: IdChat, texto: String, portas: Portas) -> Result(Nil, Erro) {
+pub fn avisar(
+  para: IdChat,
+  texto: String,
+  portas: Portas,
+) -> Result(Nil, Erro) {
   portas.mensageiro.enviar(para, texto)
   |> sistema.registrar_falha(
     "Falha ao enviar aviso para " <> privacidade.mascarar(para),

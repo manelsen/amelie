@@ -22,7 +22,8 @@ import shell/fila_midia
 import shell/tratador/base.{type Portas, entregar, responder}
 import shell/tratador/respostas_ia
 
-const prompt_resumo = "Resuma esta conversa de forma concisa e acessível, destacando os pontos principais, decisões e tópicos discutidos:\n\n"
+const prompt_resumo =
+  "Resuma esta conversa de forma concisa e acessível, destacando os pontos principais, decisões e tópicos discutidos:\n\n"
 
 pub fn limpar_historico(
   chat_id: IdChat,

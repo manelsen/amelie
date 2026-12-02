@@ -8,7 +8,11 @@ import gleam/option.{None, Some}
 import gleeunit/should
 import helpers/fixtures
 
-fn msg(chat_id: String, remetente: String, em_grupo: Bool) -> mensagem.Mensagem {
+fn msg(
+  chat_id: String,
+  remetente: String,
+  em_grupo: Bool,
+) -> mensagem.Mensagem {
   Mensagem(
     chat_id: fixtures.id(chat_id),
     remetente: fixtures.id(remetente),

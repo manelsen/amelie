@@ -12,7 +12,8 @@ import gleam/result
 import portas/spammer_porta.{type SpammerPorta, SpammerPorta}
 import sqlight
 
-const schema = "CREATE TABLE IF NOT EXISTS incidentes_spam (
+const schema =
+  "CREATE TABLE IF NOT EXISTS incidentes_spam (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id TEXT NOT NULL,
   remetente TEXT NOT NULL,

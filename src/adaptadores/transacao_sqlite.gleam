@@ -10,7 +10,8 @@ import logging
 import portas/transacao_porta
 import sqlight
 
-const schema = "CREATE TABLE IF NOT EXISTS transacoes (
+const schema =
+  "CREATE TABLE IF NOT EXISTS transacoes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id TEXT NOT NULL,
   remetente TEXT NOT NULL,
@@ -23,13 +24,16 @@ const schema = "CREATE TABLE IF NOT EXISTS transacoes (
   erro TEXT
 )"
 
-const schema_idx = "CREATE INDEX IF NOT EXISTS idx_transacoes_chat_status
+const schema_idx =
+  "CREATE INDEX IF NOT EXISTS idx_transacoes_chat_status
   ON transacoes (chat_id, status)"
 
-const schema_idx_pendentes = "CREATE INDEX IF NOT EXISTS idx_transacoes_pendentes
+const schema_idx_pendentes =
+  "CREATE INDEX IF NOT EXISTS idx_transacoes_pendentes
   ON transacoes (status, tentativas) WHERE status != 'entregue' AND status != 'descartada'"
 
-const schema_msg_recebidas = "CREATE TABLE IF NOT EXISTS mensagens_recebidas (
+const schema_msg_recebidas =
+  "CREATE TABLE IF NOT EXISTS mensagens_recebidas (
   message_id TEXT PRIMARY KEY,
   recebido_em INTEGER NOT NULL DEFAULT (unixepoch())
 )"
@@ -151,7 +155,9 @@ fn atualizar_erro(
 /// da fila offline: é o envio dela que ainda está em andamento.
 pub const espera_envio_em_voo_s = 60
 
-fn obter_pendentes(conn: sqlight.Connection) -> Result(List(t.Transacao), Erro) {
+fn obter_pendentes(
+  conn: sqlight.Connection,
+) -> Result(List(t.Transacao), Erro) {
   let sql =
     "SELECT id, chat_id, remetente, tipo, conteudo, status, criado_em, atualizado_em, tentativas, erro
      FROM transacoes 

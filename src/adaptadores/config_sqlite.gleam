@@ -12,7 +12,8 @@ import logging
 import portas/config_porta.{type ConfigPorta, ConfigPorta}
 import sqlight
 
-const schema = "CREATE TABLE IF NOT EXISTS configs (
+const schema =
+  "CREATE TABLE IF NOT EXISTS configs (
   chat_id TEXT PRIMARY KEY,
   provedor TEXT NOT NULL DEFAULT 'gemini',
   modelo TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
@@ -46,7 +47,8 @@ pub fn criar(conn: sqlight.Connection) -> ConfigPorta {
   )
 }
 
-const schema_migracoes = "CREATE TABLE IF NOT EXISTS migracoes (
+const schema_migracoes =
+  "CREATE TABLE IF NOT EXISTS migracoes (
   nome TEXT PRIMARY KEY,
   aplicada_em INTEGER NOT NULL DEFAULT (unixepoch())
 )"

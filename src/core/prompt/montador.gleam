@@ -214,7 +214,10 @@ pub fn montar_para_legenda(config: Config) -> String {
   <> "\nInicie sua resposta exatamente com \"Transcrição do vídeo\" e finalize com \"Fim da transcrição\"."
 }
 
-pub fn montar_para_documento(config: Config, legenda: Option(String)) -> String {
+pub fn montar_para_documento(
+  config: Config,
+  legenda: Option(String),
+) -> String {
   let contexto = case config.prompt_sistema {
     Some(p) -> p <> "\n\n"
     None -> ""

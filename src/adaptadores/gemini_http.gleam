@@ -250,7 +250,9 @@ fn fazer_upload_arquivo(
   enviar_arquivo_ffi(api_key, caminho, mime) |> interpretar_upload
 }
 
-fn interpretar_upload(resultado: Result(String, String)) -> Result(String, Erro) {
+fn interpretar_upload(
+  resultado: Result(String, String),
+) -> Result(String, Erro) {
   use corpo <- result.try(result.map_error(resultado, erro.ErroUpload))
   extrair_uri_arquivo(corpo)
   |> result.replace_error(erro.ErroUpload("uri ausente na resposta"))

@@ -55,7 +55,8 @@ fn processar_filtrado(
 
 /// Downloads de links de vídeo ficam desativados: os extratores abririam
 /// conexões fora da validação de URL (SSRF).
-pub const aviso_link_video_desativado = "O download de links de vídeo está desativado. Envie o arquivo de vídeo diretamente."
+pub const aviso_link_video_desativado =
+  "O download de links de vídeo está desativado. Envie o arquivo de vídeo diretamente."
 
 fn processar_texto(
   body: String,

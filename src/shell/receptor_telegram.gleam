@@ -261,7 +261,8 @@ fn tarefa_do_evento(
 
 /// Aviso usado se a quarentena acabar entre a consulta e o anti-spam do
 /// tratador: a mídia não foi baixada, então não há o que descrever.
-pub const aviso_midia_nao_recebida = "Não consegui receber esta mídia. Tente enviar novamente."
+pub const aviso_midia_nao_recebida =
+  "Não consegui receber esta mídia. Tente enviar novamente."
 
 /// Quem está em quarentena teria a mídia descartada depois do download: até
 /// 20 MB baixados e a reação 🤔 para nada. A mensagem segue sem a mídia,
