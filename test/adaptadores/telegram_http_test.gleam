@@ -39,17 +39,88 @@ pub fn mapear_emoji_telegram_test() {
   |> should.equal("❤️")
 }
 
-pub fn corpo_mensagem_com_markdown_test() {
+pub fn corpo_mensagem_formatado_usa_html_test() {
   telegram_http.corpo_mensagem(
     [#("chat_id", json.string("1")), #("text", json.string("oi"))],
     True,
   )
+  |> should.equal("{\"chat_id\":\"1\",\"text\":\"oi\",\"parse_mode\":\"HTML\"}")
+}
+
+// ---------------------------------------------------------------------------
+// para_html — **negrito** e tags HTML suportadas viram HTML do Telegram
+// ---------------------------------------------------------------------------
+
+pub fn para_html_converte_negrito_duplo_test() {
+  telegram_http.para_html("1. **DATA**: ícone de calendário")
+  |> should.equal("1. <b>DATA</b>: ícone de calendário")
+}
+
+pub fn para_html_escapa_caracteres_especiais_test() {
+  telegram_http.para_html("a < b && c > d")
+  |> should.equal("a &lt; b &amp;&amp; c &gt; d")
+  telegram_http.para_html("**<x>**")
+  |> should.equal("<b>&lt;x&gt;</b>")
+}
+
+pub fn para_html_preserva_sublinhado_e_asterisco_soltos_test() {
+  let literal = "@TUDO_E_GE, ____ / ____ / ____, * PRAZO 5 DIAS, `x`, [a]"
+  telegram_http.para_html(literal) |> should.equal(literal)
+}
+
+pub fn para_html_nao_mexe_em_cpf_mascarado_test() {
+  telegram_http.para_html("CPF ***.866.954-** fim")
+  |> should.equal("CPF ***.866.954-** fim")
+}
+
+pub fn para_html_ignora_negrito_vazio_com_espaco_ou_quebra_test() {
+  telegram_http.para_html("**** e ** x** e **a\nb**")
+  |> should.equal("**** e ** x** e **a\nb**")
+}
+
+pub fn para_html_converte_paragrafos_html_test() {
+  telegram_http.para_html("<p>Primeiro</p><p>Segundo</p>")
+  |> should.equal("Primeiro\n\nSegundo\n\n")
+}
+
+pub fn para_html_converte_paragrafo_com_quebra_test() {
+  let saida = telegram_http.para_html("Primeiro</p>\n<p>Segundo")
+
+  string.contains(saida, "<p") |> should.be_false
+  string.contains(saida, "Primeiro") |> should.be_true
+  string.contains(saida, "Segundo") |> should.be_true
+}
+
+pub fn para_html_preserva_tags_suportadas_test() {
+  telegram_http.para_html(
+    "<b>negrito</b> <i>itálico</i> <u>sublinhado</u> <s>riscado</s> <code>x</code>",
+  )
   |> should.equal(
-    "{\"chat_id\":\"1\",\"text\":\"oi\",\"parse_mode\":\"Markdown\"}",
+    "<b>negrito</b> <i>itálico</i> <u>sublinhado</u> <s>riscado</s> <code>x</code>",
   )
 }
 
-pub fn corpo_mensagem_sem_markdown_omite_parse_mode_test() {
+pub fn para_html_normaliza_aliases_html_test() {
+  telegram_http.para_html("<strong>a</strong> <em>b</em> <strike>c</strike>")
+  |> should.equal("<b>a</b> <i>b</i> <s>c</s>")
+}
+
+pub fn para_html_converte_br_test() {
+  telegram_http.para_html("linha 1<br>linha 2")
+  |> should.equal("linha 1\nlinha 2")
+}
+
+pub fn para_html_liga_com_href_escapado_test() {
+  telegram_http.para_html("<a href=\"https://x.test?a=1&b=2\">x</a>")
+  |> should.equal("<a href=\"https://x.test?a=1&amp;b=2\">x</a>")
+}
+
+pub fn para_html_tag_desconhecida_fica_literal_test() {
+  telegram_http.para_html("<x>")
+  |> should.equal("&lt;x&gt;")
+}
+
+pub fn corpo_mensagem_sem_formatacao_omite_parse_mode_test() {
   let campos = [
     #("chat_id", json.string("1")),
     #("text", json.string("a_b *c")),
