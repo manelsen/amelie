@@ -11,8 +11,6 @@ import helpers/portas_fake
 import portas/telegram_porta
 import shell/anti_spam
 import shell/fila_atrasadas
-import shell/fila_midia
-import shell/metricas
 import shell/receptor_telegram
 import shell/sistema
 import shell/tratador/base.{type Portas, Portas}
@@ -41,32 +39,7 @@ pub fn extrair_updates_json_test() {
 
 pub fn processar_updates_avanca_offset_e_despacha_test() {
   let ref_envio = process.new_subject()
-  let assert Ok(filas) = fila_midia.iniciar_todas()
-  let assert Ok(met) = metricas.iniciar()
-
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:887766"),
-        ),
-      ),
-      historico: portas_fake.historico_vazio(),
-      fila: filas,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met,
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: portas_fake.anti_spam_ok(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando(ref_envio)
 
   let json =
     "{\"ok\":true,\"result\":[{\"update_id\":5001,\"message\":{\"message_id\":10,\"date\":0,\"chat\":{\"id\":887766,\"type\":\"private\"},\"text\":\"/start\"}}]}"
@@ -92,32 +65,7 @@ pub fn processar_updates_avanca_offset_e_despacha_test() {
 
 pub fn despachar_arquivo_muito_grande_notifica_usuario_test() {
   let ref_envio = process.new_subject()
-  let assert Ok(filas) = fila_midia.iniciar_todas()
-  let assert Ok(met) = metricas.iniciar()
-
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:887766"),
-        ),
-      ),
-      historico: portas_fake.historico_vazio(),
-      fila: filas,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met,
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: portas_fake.anti_spam_ok(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando(ref_envio)
 
   let evento =
     telegram_porta.EventoArquivoMuitoGrande(9999, fixtures.id("tg:887766"), 25)

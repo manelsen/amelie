@@ -9,6 +9,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import gleeunit/should
 import helpers/fixtures
+import helpers/portas_fake
 import portas/mensageiro_porta.{type MensageiroPorta, MensageiroPorta}
 import portas/transacao_porta.{type TransacaoPorta, TransacaoPorta}
 import shell/entrega_auditada
@@ -48,18 +49,12 @@ fn transacao_capturar_id(
   id_fixo: Int,
 ) -> TransacaoPorta {
   TransacaoPorta(
+    ..portas_fake.transacao_noop(),
     registrar: fn(tx) { Ok(transacao.Transacao(..tx, id: Some(id_fixo))) },
-    atualizar_status: fn(_, _) { Ok(Nil) },
-    atualizar_erro: fn(_, _, _) { Ok(Nil) },
-    obter_pendentes: fn() { Ok([]) },
-    obter_por_chat: fn(_) { Ok([]) },
     marcar_entregue: fn(id) {
       process.send(ref_entregue, id)
       Ok(Nil)
     },
-    limpar_antigas: fn() { Ok(Nil) },
-    foi_recebida: fn(_, _) { Ok(False) },
-    marcar_recebida: fn(_, _) { Ok(Nil) },
   )
 }
 
@@ -68,33 +63,19 @@ fn transacao_capturar_erro(
   id_fixo: Int,
 ) -> TransacaoPorta {
   TransacaoPorta(
+    ..portas_fake.transacao_noop(),
     registrar: fn(tx) { Ok(transacao.Transacao(..tx, id: Some(id_fixo))) },
-    atualizar_status: fn(_, _) { Ok(Nil) },
     atualizar_erro: fn(id, _msg, tentativas) {
       process.send(ref_erro, #(id, tentativas))
       Ok(Nil)
     },
-    obter_pendentes: fn() { Ok([]) },
-    obter_por_chat: fn(_) { Ok([]) },
-    marcar_entregue: fn(_) { Ok(Nil) },
-    limpar_antigas: fn() { Ok(Nil) },
-    foi_recebida: fn(_, _) { Ok(False) },
-    marcar_recebida: fn(_, _) { Ok(Nil) },
   )
 }
 
 fn transacao_sem_id() -> TransacaoPorta {
-  TransacaoPorta(
-    registrar: fn(tx) { Ok(transacao.Transacao(..tx, id: None)) },
-    atualizar_status: fn(_, _) { Ok(Nil) },
-    atualizar_erro: fn(_, _, _) { Ok(Nil) },
-    obter_pendentes: fn() { Ok([]) },
-    obter_por_chat: fn(_) { Ok([]) },
-    marcar_entregue: fn(_) { Ok(Nil) },
-    limpar_antigas: fn() { Ok(Nil) },
-    foi_recebida: fn(_, _) { Ok(False) },
-    marcar_recebida: fn(_, _) { Ok(Nil) },
-  )
+  TransacaoPorta(..portas_fake.transacao_noop(), registrar: fn(tx) {
+    Ok(transacao.Transacao(..tx, id: None))
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -186,17 +167,9 @@ pub fn envio_falha_propaga_erro_test() {
 pub fn falha_no_registro_envia_mesmo_assim_test() {
   let enviou = process.new_subject()
   let transacoes =
-    TransacaoPorta(
-      registrar: fn(_) { Error(erro.ErroBancoDados("db offline")) },
-      atualizar_status: fn(_, _) { Ok(Nil) },
-      atualizar_erro: fn(_, _, _) { Ok(Nil) },
-      obter_pendentes: fn() { Ok([]) },
-      obter_por_chat: fn(_) { Ok([]) },
-      marcar_entregue: fn(_) { Ok(Nil) },
-      limpar_antigas: fn() { Ok(Nil) },
-      foi_recebida: fn(_, _) { Ok(False) },
-      marcar_recebida: fn(_, _) { Ok(Nil) },
-    )
+    TransacaoPorta(..portas_fake.transacao_noop(), registrar: fn(_) {
+      Error(erro.ErroBancoDados("db offline"))
+    })
 
   // A resposta já foi paga: o banco ocupado não pode segurá-la.
   entrega_auditada.enviar(
@@ -343,7 +316,6 @@ fn transacoes_partes(ref: process.Subject(EventoParte)) -> TransacaoPorta {
       Ok(Nil)
     },
     obter_pendentes: fn() { Ok([]) },
-    obter_por_chat: fn(_) { Ok([]) },
     marcar_entregue: fn(id) {
       process.send(ref, Entregou(id))
       Ok(Nil)

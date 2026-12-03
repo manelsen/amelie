@@ -69,12 +69,12 @@ pub fn trocar_modelo_exige_admin_test() {
   |> should.be_true
 }
 
-pub fn listagens_exigem_admin_test() {
-  autorizacao.exige_admin(acao.ListarUsuarios(fixtures.chat_id()))
+pub fn acoes_administrativas_exigem_admin_test() {
+  autorizacao.exige_admin(acao.ConsultarStatus(fixtures.chat_id()))
   |> should.be_true
-  autorizacao.exige_admin(acao.ListarGrupos(fixtures.chat_id()))
+  autorizacao.exige_admin(acao.ResetarWhatsApp(fixtures.chat_id(), ""))
   |> should.be_true
-  autorizacao.exige_admin(acao.ConsultarMetricas(fixtures.chat_id()))
+  autorizacao.exige_admin(acao.ConsultarSpammers(fixtures.chat_id()))
   |> should.be_true
 }
 

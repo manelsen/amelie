@@ -12,45 +12,28 @@ import helpers/fixtures
 import helpers/portas_fake
 import portas/ponte_porta.{type PontePorta, PontePorta, StatusPonte}
 import portas/spammer_porta.{SpammerPorta}
-import shell/fila_midia
-import shell/metricas
-import shell/tratador/base.{Portas}
+import shell/tratador/base.{type Portas, Portas}
 import shell/tratador_mensagem
 
-fn fila() {
-  let assert Ok(f) = fila_midia.iniciar_todas()
-  f
+fn portas_capturando_config(ref: process.Subject(config.Config)) -> Portas {
+  Portas(
+    ..portas_fake.portas_ok(fixtures.config_padrao(), "ok"),
+    config: portas_fake.config_capturar(ref),
+  )
 }
 
-fn met() {
-  let assert Ok(m) = metricas.iniciar()
-  m
-}
-
-fn spam() {
-  portas_fake.anti_spam_ok()
+fn portas_capturando_chat(chat_id: String, ref_envio) -> Portas {
+  let cfg =
+    config.Config(..fixtures.config_padrao(), chat_id: fixtures.id(chat_id))
+  Portas(
+    ..portas_fake.portas_ok(cfg, "ok"),
+    mensageiro: portas_fake.mensageiro_capturar(ref_envio),
+  )
 }
 
 pub fn audio_off_persiste_config_test() {
   let ref = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_capturar(ref),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_config(ref)
   let msg = fixtures.mensagem_comando("audio", "off")
   let _ = tratador_mensagem.tratar(msg, portas)
 
@@ -60,24 +43,7 @@ pub fn audio_off_persiste_config_test() {
 
 pub fn audio_on_persiste_config_test() {
   let ref = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_capturar(ref),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_config(ref)
   let msg = fixtures.mensagem_comando("audio", "on")
   let _ = tratador_mensagem.tratar(msg, portas)
 
@@ -87,24 +53,7 @@ pub fn audio_on_persiste_config_test() {
 
 pub fn audio_toggle_sem_argumento_persiste_config_test() {
   let ref = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_capturar(ref),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_config(ref)
   // config_padrao tem audio_ativo: True; sem argumento, alterna para False
   let msg = fixtures.mensagem_comando("audio", "")
   let _ = tratador_mensagem.tratar(msg, portas)
@@ -117,21 +66,8 @@ pub fn reset_limpa_historico_test() {
   let ref = process.new_subject()
   let portas =
     Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
+      ..portas_fake.portas_ok(fixtures.config_padrao(), "ok"),
       historico: portas_fake.historico_capturar_limpezas(ref),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
   let msg = fixtures.mensagem_comando("reset", "")
   tratador_mensagem.tratar(msg, portas) |> should.be_ok
@@ -142,24 +78,7 @@ pub fn reset_limpa_historico_test() {
 
 pub fn cego_persiste_config_test() {
   let ref = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_capturar(ref),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_config(ref)
   let msg = fixtures.mensagem_comando("cego", "")
   tratador_mensagem.tratar(msg, portas) |> should.be_ok
 
@@ -172,24 +91,7 @@ pub fn cego_persiste_config_test() {
 
 pub fn longo_persiste_config_test() {
   let ref = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_capturar(ref),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_config(ref)
   let msg = fixtures.mensagem_comando("longo", "")
   tratador_mensagem.tratar(msg, portas) |> should.be_ok
 
@@ -199,24 +101,7 @@ pub fn longo_persiste_config_test() {
 
 pub fn curto_persiste_config_test() {
   let ref = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_capturar(ref),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_config(ref)
   let msg = fixtures.mensagem_comando("curto", "")
   tratador_mensagem.tratar(msg, portas) |> should.be_ok
 
@@ -226,24 +111,7 @@ pub fn curto_persiste_config_test() {
 
 pub fn legenda_on_persiste_config_test() {
   let ref = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_capturar(ref),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_config(ref)
   let msg = fixtures.mensagem_comando("legenda", "on")
   tratador_mensagem.tratar(msg, portas) |> should.be_ok
 
@@ -254,29 +122,7 @@ pub fn legenda_on_persiste_config_test() {
 pub fn parear_bloqueado_para_nao_admin_test() {
   use <- env.com_variavel("TELEGRAM_ADMIN_CHAT_ID", "424242")
   let ref_envio = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:111222"),
-        ),
-      ),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_chat("tg:111222", ref_envio)
   let msg =
     mensagem.Mensagem(
       ..fixtures.mensagem_comando("parear", ""),
@@ -293,29 +139,7 @@ pub fn parear_bloqueado_para_nao_admin_test() {
 pub fn status_bloqueado_para_nao_admin_test() {
   use <- env.com_variavel("TELEGRAM_ADMIN_CHAT_ID", "424242")
   let ref_envio = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:111222"),
-        ),
-      ),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_chat("tg:111222", ref_envio)
   let msg =
     mensagem.Mensagem(
       ..fixtures.mensagem_comando("status", ""),
@@ -332,29 +156,7 @@ pub fn status_bloqueado_para_nao_admin_test() {
 pub fn status_permitido_para_admin_test() {
   use <- env.com_variavel("TELEGRAM_ADMIN_CHAT_ID", "424242")
   let ref_envio = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:424242"),
-        ),
-      ),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_chat("tg:424242", ref_envio)
   let msg =
     mensagem.Mensagem(
       ..fixtures.mensagem_comando("status", ""),
@@ -372,29 +174,7 @@ pub fn status_permitido_para_admin_test() {
 pub fn reset_whatsapp_bloqueado_para_nao_admin_test() {
   use <- env.com_variavel("TELEGRAM_ADMIN_CHAT_ID", "424242")
   let ref_envio = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:111222"),
-        ),
-      ),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_chat("tg:111222", ref_envio)
   let msg =
     mensagem.Mensagem(
       ..fixtures.mensagem_comando("reset_whatsapp", ""),
@@ -411,29 +191,7 @@ pub fn reset_whatsapp_bloqueado_para_nao_admin_test() {
 pub fn reset_whatsapp_permitido_para_admin_test() {
   use <- env.com_variavel("TELEGRAM_ADMIN_CHAT_ID", "424242")
   let ref_envio = process.new_subject()
-  let portas =
-    Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:424242"),
-        ),
-      ),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando_chat("tg:424242", ref_envio)
   let msg =
     mensagem.Mensagem(
       ..fixtures.mensagem_comando("reset_whatsapp", "5531999990000"),
@@ -457,21 +215,8 @@ pub fn resumo_historico_curto_avisa_usuario_test() {
   let ref_envio = process.new_subject()
   let portas =
     Portas(
+      ..portas_fake.portas_ok(fixtures.config_padrao(), "ok"),
       mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_vazio(),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
   let msg = fixtures.mensagem_comando("resumo", "")
   tratador_mensagem.tratar(msg, portas) |> should.be_ok
@@ -532,23 +277,12 @@ pub fn resumo_historico_com_turnos_gera_resumo_test() {
   let ref_envio = process.new_subject()
   let portas =
     Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok(
+      ..portas_fake.portas_ok(
+        fixtures.config_padrao(),
         "Discussão sobre tarefas e decisões.",
       ),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
+      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
       historico: portas_fake.historico_com(fixtures.historico_com_turnos()),
-      fila: fila(),
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
   let msg = fixtures.mensagem_comando("resumo", "")
   tratador_mensagem.tratar(msg, portas) |> should.be_ok

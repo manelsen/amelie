@@ -1,6 +1,6 @@
-// Cache de respostas de IA com TTL.
-// Evita chamadas repetidas para prompts idênticos no mesmo contexto.
-// Chave: SHA256 dos argumentos completos serializados. TTL: 1h. Máximo: 500 entradas.
+//// Cache de respostas de IA com TTL.
+//// Evita chamadas repetidas para prompts idênticos no mesmo contexto.
+//// Chave: SHA256 dos argumentos completos serializados. TTL: 1h. Máximo: 500 entradas.
 
 import dominio/mensagem.{type Turno, TurnoAssistente, TurnoUsuario}
 import gleam/bit_array
@@ -24,7 +24,7 @@ const max_entradas = 500
 pub type CacheIA =
   Subject(MensagemCache)
 
-pub type MensagemCache {
+pub opaque type MensagemCache {
   Obter(chave: String, resposta: Subject(Option(String)))
   Guardar(chave: String, valor: String)
 }

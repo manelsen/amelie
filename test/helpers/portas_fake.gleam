@@ -9,12 +9,10 @@ import gleam/erlang/process
 import gleam/int
 import gleam/option.{type Option, None, Some}
 import portas/config_porta.{type ConfigPorta, ConfigPorta}
-import portas/grupo_porta.{type GrupoPorta, GrupoPorta}
 import portas/historico_porta.{type HistoricoPorta, HistoricoPorta}
 import portas/ia_porta.{type IAPorta, IAPorta}
 import portas/mensageiro_porta.{type MensageiroPorta, MensageiroPorta}
 import portas/ponte_porta.{type PontePorta, type StatusPonte, PontePorta}
-import portas/prompt_porta.{type PromptPorta, PromptPorta}
 import portas/spammer_porta.{type SpammerPorta, SpammerPorta}
 import portas/telegram_porta.{type AcaoChat, type TelegramPorta, TelegramPorta}
 import portas/transacao_porta.{type TransacaoPorta, TransacaoPorta}
@@ -168,19 +166,11 @@ pub fn despachante_ia_erro(e: Erro) -> despachante_ia.DespachanteIA {
 // ---------------------------------------------------------------------------
 
 pub fn config_ok(cfg) -> ConfigPorta {
-  ConfigPorta(
-    obter: fn(_) { Ok(cfg) },
-    salvar: fn(_) { Ok(Nil) },
-    resetar: fn(_) { Ok(Nil) },
-  )
+  ConfigPorta(obter: fn(_) { Ok(cfg) }, salvar: fn(_) { Ok(Nil) })
 }
 
 pub fn config_erro(e: Erro) -> ConfigPorta {
-  ConfigPorta(
-    obter: fn(_) { Error(e) },
-    salvar: fn(_) { Error(e) },
-    resetar: fn(_) { Error(e) },
-  )
+  ConfigPorta(obter: fn(_) { Error(e) }, salvar: fn(_) { Error(e) })
 }
 
 // Captura cada Config passado a `salvar` no Subject.
@@ -191,7 +181,6 @@ pub fn config_capturar(ref: process.Subject(config.Config)) -> ConfigPorta {
       process.send(ref, cfg)
       Ok(Nil)
     },
-    resetar: fn(_) { Ok(Nil) },
   )
 }
 
@@ -254,39 +243,12 @@ pub fn usuario_noop() -> UsuarioPorta {
   )
 }
 
-pub fn prompt_noop() -> PromptPorta {
-  PromptPorta(
-    definir: fn(_cid, _nome, _texto) { Ok(Nil) },
-    obter: fn(_cid, _nome) { Ok(None) },
-    listar: fn(_cid) { Ok([]) },
-    excluir: fn(_cid, _nome) { Ok(Nil) },
-  )
-}
-
-pub fn grupo_noop() -> GrupoPorta {
-  GrupoPorta(registrar: fn(_cid, _nome) { Ok(Nil) }, listar: fn() { Ok([]) })
-}
-
 pub fn transacao_noop() -> TransacaoPorta {
   TransacaoPorta(
-    registrar: fn(tx) {
-      Ok(transacao.Transacao(
-        id: Some(1),
-        chat_id: tx.chat_id,
-        remetente: tx.remetente,
-        tipo: tx.tipo,
-        conteudo: tx.conteudo,
-        status: tx.status,
-        criado_em: tx.criado_em,
-        atualizado_em: tx.atualizado_em,
-        tentativas: tx.tentativas,
-        erro: tx.erro,
-      ))
-    },
+    registrar: fn(tx) { Ok(transacao.Transacao(..tx, id: Some(1))) },
     atualizar_status: fn(_, _) { Ok(Nil) },
     atualizar_erro: fn(_, _, _) { Ok(Nil) },
     obter_pendentes: fn() { Ok([]) },
-    obter_por_chat: fn(_) { Ok([]) },
     marcar_entregue: fn(_) { Ok(Nil) },
     limpar_antigas: fn() { Ok(Nil) },
     foi_recebida: fn(_, _) { Ok(False) },
@@ -304,37 +266,20 @@ pub fn transacao_capturar(
   ref: process.Subject(EventoTransacao),
 ) -> TransacaoPorta {
   TransacaoPorta(
+    ..transacao_noop(),
     registrar: fn(tx) {
-      let registrada =
-        transacao.Transacao(
-          id: Some(1),
-          chat_id: tx.chat_id,
-          remetente: tx.remetente,
-          tipo: tx.tipo,
-          conteudo: tx.conteudo,
-          status: tx.status,
-          criado_em: tx.criado_em,
-          atualizado_em: tx.atualizado_em,
-          tentativas: tx.tentativas,
-          erro: tx.erro,
-        )
+      let registrada = transacao.Transacao(..tx, id: Some(1))
       process.send(ref, Registrada(registrada))
       Ok(registrada)
     },
-    atualizar_status: fn(_, _) { Ok(Nil) },
     atualizar_erro: fn(id, mensagem, tentativas) {
       process.send(ref, ErroAtualizado(id, mensagem, tentativas))
       Ok(Nil)
     },
-    obter_pendentes: fn() { Ok([]) },
-    obter_por_chat: fn(_) { Ok([]) },
     marcar_entregue: fn(id) {
       process.send(ref, MarcadaEntregue(id))
       Ok(Nil)
     },
-    limpar_antigas: fn() { Ok(Nil) },
-    foi_recebida: fn(_, _) { Ok(False) },
-    marcar_recebida: fn(_, _) { Ok(Nil) },
   )
 }
 
@@ -459,10 +404,8 @@ pub fn portas_ok(cfg, resposta_ia: String) -> Portas {
     config: config_ok(cfg),
     historico: historico_vazio(),
     fila: fila,
-    prompts: prompt_noop(),
     metricas: met,
     usuarios: usuario_noop(),
-    grupos: grupo_noop(),
     transacoes: transacao_noop(),
     provedores_config: provedores_config.padrao(),
     anti_spam: spam,

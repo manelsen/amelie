@@ -49,11 +49,9 @@ pub fn criar_par(conns: Conexoes) -> ConfigPorta {
       <> config.modelo_padrao
       <> "' WHERE provedor = 'gemini' AND modelo IN ('gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite')",
   )
-  ConfigPorta(
-    obter: fn(chat_id) { obter(conns, chat_id) },
-    salvar: fn(cfg) { salvar(conns.escrita, cfg) },
-    resetar: fn(chat_id) { resetar(conns.escrita, chat_id) },
-  )
+  ConfigPorta(obter: fn(chat_id) { obter(conns, chat_id) }, salvar: fn(cfg) {
+    salvar(conns.escrita, cfg)
+  })
 }
 
 const schema_migracoes =
@@ -219,11 +217,5 @@ fn salvar(conn: sqlight.Connection, cfg: Config) -> Result(Nil, Erro) {
     sqlight.bool(cfg.legenda_ativo),
     sqlight.text(cfg.idioma),
     sqlight.text(config.modo_para_string(cfg.modo_descricao)),
-  ])
-}
-
-fn resetar(conn: sqlight.Connection, chat_id: IdChat) -> Result(Nil, Erro) {
-  sqlite_aux.executar(conn, "DELETE FROM configs WHERE chat_id = ?", [
-    sqlight.text(id_chat.para_texto(chat_id)),
   ])
 }

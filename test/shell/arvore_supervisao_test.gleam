@@ -150,30 +150,29 @@ pub fn concorrencia_com_quedas_dos_atores_nao_gera_panic_test() {
 
   // Derruba cada ator supervisionado enquanto os clientes estão ativos
   // (4 reinícios no total, dentro da tolerância 5 em 10 s).
-  process.sleep(5)
-  matar_se_vivo(procs.cb_gemini)
-  process.sleep(5)
-  matar_se_vivo(procs.cache_gemini)
-  process.sleep(5)
-  matar_se_vivo(procs.metricas)
-  process.sleep(5)
-  matar_se_vivo(procs.fila_atrasadas)
+  matar_e_esperar(procs.cb_gemini)
+  matar_e_esperar(procs.cache_gemini)
+  matar_e_esperar(procs.metricas)
+  matar_e_esperar(procs.fila_atrasadas)
 
   list.repeat(Nil, 8)
   |> list.each(fn(_) {
     let assert Ok(Nil) = process.receive(concluidos, 5000)
   })
 
-  process.sleep(50)
   ator_vivo.esta_vivo(procs.cb_gemini) |> should.be_true
   ator_vivo.esta_vivo(procs.cache_gemini) |> should.be_true
   ator_vivo.esta_vivo(procs.metricas) |> should.be_true
   ator_vivo.esta_vivo(procs.fila_atrasadas) |> should.be_true
 }
 
-fn matar_se_vivo(subject: process.Subject(m)) -> Nil {
+fn matar_e_esperar(subject: process.Subject(m)) -> Nil {
   case process.subject_owner(subject) {
-    Ok(pid) -> process.kill(pid)
+    Ok(pid) -> {
+      process.kill(pid)
+      let assert Ok(_) = esperar_novo_dono(subject, pid, 50)
+      Nil
+    }
     Error(Nil) -> Nil
   }
 }

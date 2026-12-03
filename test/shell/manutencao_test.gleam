@@ -5,7 +5,6 @@ import dominio/erro
 import dominio/video_contexto.{VideoContexto}
 import gleam/bytes_tree
 import gleam/erlang/process
-import gleam/erlang/reference
 import gleam/http
 import gleam/http/request
 import gleam/http/response
@@ -83,7 +82,7 @@ pub fn manutencao_ignora_tick_obsoleto_test() {
   let assert Ok(started) =
     manutencao.iniciar_actor(porta, 3_600_000, Some(name))
 
-  process.send(started.data, manutencao.Tick(reference.new()))
+  manutencao.enviar_tick_obsoleto(started.data)
   process.receive(ref, 100) |> should.equal(Error(Nil))
 
   // O ator segue vivo e atendendo.

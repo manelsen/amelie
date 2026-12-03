@@ -7,7 +7,6 @@ pub const modelo_padrao = "gemini-3.5-flash-lite"
 pub type ModoDescricao {
   Curto
   Longo
-  Normal
 }
 
 pub type Config {
@@ -48,14 +47,12 @@ pub fn modo_para_string(modo: ModoDescricao) -> String {
   case modo {
     Curto -> "curto"
     Longo -> "longo"
-    Normal -> "normal"
   }
 }
 
 pub fn string_para_modo(s: String) -> ModoDescricao {
   case s {
     "longo" -> Longo
-    "normal" -> Normal
     _ -> Curto
   }
 }

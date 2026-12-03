@@ -10,11 +10,9 @@ import gleam/int
 import gleam/option
 import gleam/string
 import portas/config_porta.{type ConfigPorta}
-import portas/grupo_porta.{type GrupoPorta}
 import portas/historico_porta.{type HistoricoPorta}
 import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/ponte_porta.{type PontePorta}
-import portas/prompt_porta.{type PromptPorta}
 import portas/spammer_porta.{type SpammerPorta}
 import portas/transacao_porta.{type TransacaoPorta}
 import portas/usuario_porta.{type UsuarioPorta}
@@ -33,10 +31,8 @@ pub type Portas {
     config: ConfigPorta,
     historico: HistoricoPorta,
     fila: FilasMidia,
-    prompts: PromptPorta,
     metricas: Metricas,
     usuarios: UsuarioPorta,
-    grupos: GrupoPorta,
     transacoes: TransacaoPorta,
     provedores_config: ProvedoresConfig,
     anti_spam: AntiSpam,

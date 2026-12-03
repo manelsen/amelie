@@ -1,10 +1,8 @@
 import adaptadores/armazenamento_sqlite
 import adaptadores/config_sqlite
 import adaptadores/gemini_http
-import adaptadores/grupo_sqlite
 import adaptadores/historico_sqlite
 import adaptadores/openrouter_http
-import adaptadores/prompt_sqlite
 import adaptadores/roteador_mensageiro
 import adaptadores/spammer_sqlite
 import adaptadores/sqlite_aux
@@ -128,9 +126,7 @@ pub fn main() {
 
   let config_p = config_sqlite.criar_par(conns)
   let historico_p = historico_sqlite.criar_par(conns)
-  let prompts_p = prompt_sqlite.criar_par(conns)
   let usuarios_p = usuario_sqlite.criar_par(conns)
-  let grupos_p = grupo_sqlite.criar_par(conns)
   let transacoes_p = transacao_sqlite.criar_par(conns)
   let spammers_p = spammer_sqlite.criar_par(conns)
   let video_contexto_p = video_contexto_sqlite.criar_par(conns)
@@ -167,10 +163,8 @@ pub fn main() {
       config: config_p,
       historico: historico_p,
       fila: procs.fila,
-      prompts: prompts_p,
       metricas: procs.metricas,
       usuarios: usuarios_p,
-      grupos: grupos_p,
       transacoes: transacoes_p,
       provedores_config: provedores_config,
       anti_spam: procs.anti_spam,

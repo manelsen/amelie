@@ -1,9 +1,10 @@
-// Configuração de provedores e modelos disponíveis, lida de providers.yaml.
-// As chaves do YAML (`providers:`, `name:`) seguem o formato do arquivo.
+//// Configuração de provedores e modelos disponíveis, lida de providers.yaml.
+//// As chaves do YAML (`providers:`, `name:`) seguem o formato do arquivo.
 
 import dominio/config
 import dominio/erro.{type Erro}
 import dominio/provedor
+import gleam/bool
 import gleam/dict
 import gleam/list
 import gleam/option
@@ -11,11 +12,12 @@ import gleam/result
 import gleam/string
 
 /// Um provedor como aparece no YAML: nome de exibição e modelos aceitos.
-pub type ProvedorConfigurado {
+type ProvedorConfigurado {
   ProvedorConfigurado(nome: String, modelos: List(String))
 }
 
-pub type ProvedoresConfig {
+/// Catálogo validado de provedores e modelos suportados pelo sistema.
+pub opaque type ProvedoresConfig {
   ProvedoresConfig(provedores: dict.Dict(String, ProvedorConfigurado))
 }
 
@@ -63,33 +65,30 @@ pub fn validar_modelo(
   nome_provedor: String,
   modelo: String,
 ) -> Result(provedor.Provedor, Erro) {
-  case dict.get(config.provedores, nome_provedor) {
-    Ok(configurado) -> {
-      case list.contains(configurado.modelos, modelo) {
-        True ->
-          provedor.de_string(nome_provedor)
-          |> result.replace_error(erro.ErroValidacao(
-            "provedor",
-            "provedor '" <> nome_provedor <> "' não tem adaptador implementado",
-          ))
-        False ->
-          Error(erro.ErroValidacao(
-            "modelo",
-            "modelo '"
-              <> modelo
-              <> "' não disponível para provedor '"
-              <> nome_provedor
-              <> "'. Modelos disponíveis: "
-              <> string.join(configurado.modelos, ", "),
-          ))
-      }
-    }
-    Error(_) ->
-      Error(erro.ErroValidacao(
-        "provedor",
-        "provedor '" <> nome_provedor <> "' não encontrado",
-      ))
-  }
+  use configurado <- result.try(
+    dict.get(config.provedores, nome_provedor)
+    |> result.replace_error(erro.ErroValidacao(
+      "provedor",
+      "provedor '" <> nome_provedor <> "' não encontrado",
+    )),
+  )
+  use <- bool.guard(
+    when: !list.contains(configurado.modelos, modelo),
+    return: Error(erro.ErroValidacao(
+      "modelo",
+      "modelo '"
+        <> modelo
+        <> "' não disponível para provedor '"
+        <> nome_provedor
+        <> "'. Modelos disponíveis: "
+        <> string.join(configurado.modelos, ", "),
+    )),
+  )
+  provedor.de_string(nome_provedor)
+  |> result.replace_error(erro.ErroValidacao(
+    "provedor",
+    "provedor '" <> nome_provedor <> "' não tem adaptador implementado",
+  ))
 }
 
 pub fn validar_modelo_provedor(
@@ -133,46 +132,43 @@ pub fn parsear(texto: String) -> Result(ProvedoresConfig, Erro) {
 
 fn parsear_linha(estado: EstadoLeitura, linha: String) -> EstadoLeitura {
   let aparada = string.trim(linha)
-
-  case aparada == "" || string.starts_with(aparada, "#") {
-    True -> estado
-    False ->
-      case aparada {
-        "providers:" -> estado
-        _ ->
-          case e_linha_de_provedor(linha, aparada) {
-            True -> {
-              let estado = fechar_provedor(estado)
-              EstadoLeitura(
-                ..estado,
-                chave_atual: option.Some(remover_sufixo(aparada, ":")),
-                nome_atual: option.None,
-                modelos_atuais: [],
-              )
-            }
-            False ->
-              case string.starts_with(linha, "    name:") {
-                True ->
-                  EstadoLeitura(
-                    ..estado,
-                    nome_atual: option.Some(extrair_valor_yaml(
-                      linha,
-                      "    name:",
-                    )),
-                  )
-                False ->
-                  case string.starts_with(linha, "      - ") {
-                    True ->
-                      EstadoLeitura(..estado, modelos_atuais: [
-                        extrair_valor_yaml(linha, "      - "),
-                        ..estado.modelos_atuais
-                      ])
-                    False -> estado
-                  }
-              }
-          }
-      }
-  }
+  use <- bool.guard(
+    when: aparada == ""
+      || string.starts_with(aparada, "#")
+      || aparada == "providers:",
+    return: estado,
+  )
+  use <- bool.lazy_guard(
+    when: e_linha_de_provedor(linha, aparada),
+    return: fn() {
+      let estado = fechar_provedor(estado)
+      EstadoLeitura(
+        ..estado,
+        chave_atual: option.Some(remover_sufixo(aparada, ":")),
+        nome_atual: option.None,
+        modelos_atuais: [],
+      )
+    },
+  )
+  use <- bool.lazy_guard(
+    when: string.starts_with(linha, "    name:"),
+    return: fn() {
+      EstadoLeitura(
+        ..estado,
+        nome_atual: option.Some(extrair_valor_yaml(linha, "    name:")),
+      )
+    },
+  )
+  use <- bool.lazy_guard(
+    when: string.starts_with(linha, "      - "),
+    return: fn() {
+      EstadoLeitura(..estado, modelos_atuais: [
+        extrair_valor_yaml(linha, "      - "),
+        ..estado.modelos_atuais
+      ])
+    },
+  )
+  estado
 }
 
 fn e_linha_de_provedor(linha: String, aparada: String) -> Bool {

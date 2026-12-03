@@ -14,7 +14,6 @@ import gleam/otp/actor
 import gleeunit/should
 import helpers/portas_fake
 import mist
-import portas/transacao_porta.{type TransacaoPorta}
 import shell/cache_ia
 import shell/disjuntor
 import shell/entrega_auditada
@@ -74,16 +73,16 @@ fn contar_chamadas(chamadas: Subject(Int), acc: Int) -> Int {
 }
 
 fn esperar_status(
-  transacoes: TransacaoPorta,
+  conn: sqlight.Connection,
   chat_id: id_chat.IdChat,
   esperado: transacao.StatusTransacao,
   tentativas: Int,
 ) -> Nil {
-  case transacoes.obter_por_chat(chat_id) {
+  case transacao_sqlite.obter_por_chat(conn, chat_id) {
     Ok([tx, ..]) if tx.status == esperado -> Nil
     _ if tentativas > 0 -> {
       process.sleep(10)
-      esperar_status(transacoes, chat_id, esperado, tentativas - 1)
+      esperar_status(conn, chat_id, esperado, tentativas - 1)
     }
     _ -> panic as "timeout esperando status da transação"
   }
@@ -111,21 +110,21 @@ pub fn telegram_403_400_e_429_integracao_com_fila_offline_sqlite_test() {
   let tg_403 = id_chat.telegram(100)
   entrega_auditada.enviar(tg_403, RespostaTexto, "oi", mensageiro, transacoes)
   |> should.be_error
-  let assert Ok([tx_403]) = transacoes.obter_por_chat(tg_403)
+  let assert Ok([tx_403]) = transacao_sqlite.obter_por_chat(conn, tg_403)
   tx_403.status |> should.equal(Descartada)
 
   // 400 -> descarta imediato como ErroComunicacao(EntregaRecusada, _)
   let tg_400 = id_chat.telegram(101)
   entrega_auditada.enviar(tg_400, RespostaTexto, "oi", mensageiro, transacoes)
   |> should.be_error
-  let assert Ok([tx_400]) = transacoes.obter_por_chat(tg_400)
+  let assert Ok([tx_400]) = transacao_sqlite.obter_por_chat(conn, tg_400)
   tx_400.status |> should.equal(Descartada)
 
   // 429 -> fica para reenvio pela fila_offline quando servidor volta 200
   let tg_429 = id_chat.telegram(102)
   entrega_auditada.enviar(tg_429, RespostaTexto, "oi", mensageiro, transacoes)
   |> should.be_ok
-  let assert Ok([tx_429]) = transacoes.obter_por_chat(tg_429)
+  let assert Ok([tx_429]) = transacao_sqlite.obter_por_chat(conn, tg_429)
   tx_429.status |> should.equal(Falha)
   tx_429.tentativas |> should.equal(1)
 
@@ -136,9 +135,9 @@ pub fn telegram_403_400_e_429_integracao_com_fila_offline_sqlite_test() {
       portas_fake.ponte_inacessivel(),
       3,
     )
-  process.send(fila, fila_offline.ProcessarPendentes)
+  fila_offline.disparar(fila)
 
-  esperar_status(transacoes, tg_429, Entregue, 100)
+  esperar_status(conn, tg_429, Entregue, 100)
   contar_chamadas(chamadas, 0) |> should.equal(5)
 }
 
@@ -200,16 +199,16 @@ pub fn bridge_sessao_indisponivel_preserva_tentativas_ate_reconectar_test() {
   entrega_auditada.enviar(chat_wa, RespostaTexto, "oi", mensageiro, transacoes)
   |> should.be_ok
 
-  let assert Ok([tx_pendente]) = transacoes.obter_por_chat(chat_wa)
+  let assert Ok([tx_pendente]) = transacao_sqlite.obter_por_chat(conn, chat_wa)
   tx_pendente.status |> should.equal(Falha)
   // Erro de sessão indisponível não gasta tentativas.
   tx_pendente.tentativas |> should.equal(0)
 
   let assert Ok(fila) = fila_offline.iniciar(transacoes, mensageiro, ponte, 3)
   process.send(estado, DefinirConectado(True))
-  process.send(fila, fila_offline.ProcessarPendentes)
+  fila_offline.disparar(fila)
 
-  esperar_status(transacoes, chat_wa, Entregue, 100)
+  esperar_status(conn, chat_wa, Entregue, 100)
 }
 
 pub fn gemini_http_400_e_503_integracao_ia_resiliente_e_disjuntor_test() {

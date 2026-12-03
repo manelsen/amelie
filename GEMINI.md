@@ -19,55 +19,99 @@ Amélie is an intelligent WhatsApp assistant written in Gleam, targeting the Erl
 
 ```text
 src/
-├── adaptadores/      # Concrete implementations of ports (HTTP clients, SQLite)
+├── adaptadores/      # Concrete implementations of ports (HTTP clients, SQLite, webhooks)
+│   ├── armazenamento_sqlite.gleam
+│   ├── cliente_http.gleam
 │   ├── config_sqlite.gleam
+│   ├── gemini_diagnostico.gleam
 │   ├── gemini_http.gleam
-│   ├── grupo_sqlite.gleam
+│   ├── gemini_upload.gleam
+│   ├── gemini_url.gleam
 │   ├── historico_sqlite.gleam
 │   ├── openrouter_http.gleam
-│   ├── prompt_sqlite.gleam
+│   ├── roteador_mensageiro.gleam
+│   ├── spammer_sqlite.gleam
+│   ├── sqlite_aux.gleam
 │   ├── telegram_http.gleam
+│   ├── telegram_webhook.gleam
 │   ├── transacao_sqlite.gleam
 │   ├── usuario_sqlite.gleam
-│   └── whatsmeow_http.gleam
-├── core/             # Pure business logic (Processor, Command Dispatcher, Validations)
+│   ├── video_contexto_sqlite.gleam
+│   ├── whatsmeow_http.gleam
+│   └── whatsmeow_webhook.gleam
+├── core/             # Pure business logic (Processor, Commands, Prompts, Anti-spam, Parsing)
 │   ├── comando/
-│   │   └── dispatcher.gleam
+│   │   ├── catalogo.gleam
+│   │   └── despachante.gleam
 │   ├── prompt/
-│   │   └── builder.gleam
+│   │   └── montador.gleam
 │   ├── acessibilidade.gleam
-│   ├── despachante_ia.gleam
+│   ├── anti_spam.gleam
+│   ├── autorizacao.gleam
+│   ├── decisao_entrega.gleam
+│   ├── extrator_html.gleam
+│   ├── metricas_resumo.gleam
+│   ├── privacidade.gleam
 │   ├── processador.gleam
+│   ├── telegram_html.gleam
+│   ├── transcricao.gleam
 │   └── validacao.gleam
 ├── dominio/          # Pure domain types
 │   ├── acao.gleam
 │   ├── config.gleam
 │   ├── erro.gleam
+│   ├── id_chat.gleam
 │   ├── mensagem.gleam
+│   ├── provedor.gleam
 │   ├── provedores_config.gleam
-│   └── transacao.gleam
-├── portas/           # Port interfaces (Abstract types as records of functions)
+│   ├── spammer.gleam
+│   ├── texto_partes.gleam
+│   ├── transacao.gleam
+│   └── video_contexto.gleam
+├── portas/           # Port interfaces (Records of functions)
+│   ├── armazenamento_porta.gleam
 │   ├── config_porta.gleam
-│   ├── grupo_porta.gleam
 │   ├── historico_porta.gleam
 │   ├── ia_porta.gleam
 │   ├── mensageiro_porta.gleam
-│   ├── prompt_porta.gleam
+│   ├── ponte_porta.gleam
+│   ├── spammer_porta.gleam
+│   ├── telegram_porta.gleam
 │   ├── transacao_porta.gleam
-│   └── usuario_porta.gleam
+│   ├── usuario_porta.gleam
+│   └── video_contexto_porta.gleam
 ├── shell/            # Effectful orchestration layer (Executes Acao values, OTP Actors)
+│   ├── tratador/
+│   │   ├── admin.gleam
+│   │   ├── base.gleam
+│   │   ├── conversa.gleam
+│   │   └── respostas_ia.gleam
+│   ├── anti_spam.gleam
+│   ├── arquivos_temporarios.gleam
+│   ├── arvore_supervisao.gleam
+│   ├── ator_vivo.gleam
+│   ├── avisos_ia.gleam
+│   ├── avisos_ponte.gleam
 │   ├── cache_ia.gleam
+│   ├── despachante_ia.gleam
 │   ├── disjuntor.gleam
 │   ├── entrega_auditada.gleam
+│   ├── extrator_url.gleam
+│   ├── fila_atrasadas.gleam
 │   ├── fila_midia.gleam
 │   ├── fila_offline.gleam
-│   ├── tratador_mensagem.gleam
 │   ├── ia_resiliente.gleam
 │   ├── manutencao.gleam
 │   ├── metricas.gleam
-│   └── extrator_url.gleam
-├── amelie_ffi.erl       # Erlang FFI (OS env, file IO, BEAM metrics)
-└── amelie.gleam         # Entry point: Wires everything and starts Mist HTTP server
+│   ├── receptor_telegram.gleam
+│   ├── receptor_whatsapp.gleam
+│   ├── saude.gleam
+│   ├── seguranca_http.gleam
+│   ├── sistema.gleam
+│   ├── tarefa_isolada.gleam
+│   └── tratador_mensagem.gleam
+├── amelie_ffi.erl    # Erlang FFI (OS env, private media spool, multipart POST, ffprobe, BEAM)
+└── amelie.gleam      # Entry point: Wires adapters -> ports and starts Mist HTTP server
 whatsmeow-bridge/     # Go bridge for connecting to WhatsApp via whatsmeow
 config/               # Configuration files (providers.yaml)
 db/                   # SQLite database files
@@ -79,11 +123,11 @@ test/                 # Test suite (mirrors src/ structure)
 ### Commands
 
 - **Build:** `gleam build`
-- **Test:** `gleam test` (175 tests passing)
-- **Bridge Tests:** `cd whatsmeow-bridge && go test -count=1 ./...`
+- **Test:** `gleam test`
+- **Bridge Tests:** `cd whatsmeow-bridge && go test -race -count=1 ./...`
 - **Run (Local):**
   ```bash
-  GEMINI_API_KEY=your_key WHATSMEOW_URL=http://localhost:8080 DB_PATH=./db/amelie.sqlite PORT=4000 gleam run
+  BRIDGE_TOKEN=your_random_secret_at_least_32_chars GEMINI_API_KEY=your_key WHATSMEOW_URL=http://localhost:8080 DB_PATH=./db/amelie.sqlite PORT=4000 gleam run
   ```
 - **Deployment (Docker):** `docker compose up -d --build` (starts both the Gleam app and the Go bridge in unified container)
 
@@ -91,6 +135,9 @@ test/                 # Test suite (mirrors src/ structure)
 
 | Variable | Default | Description |
 |---|---|---|
+| `BRIDGE_TOKEN` | `""` | **Required.** Shared random secret between Gleam and the bridge (at least 32 characters) |
+| `BRIDGE_HOST` | `127.0.0.1` | Private bridge HTTP bind host |
+| `MEDIA_TEMP_DIR` | `/tmp/amelie-media` | Private `0700` spool directory shared between Gleam and the bridge |
 | `GEMINI_API_KEY` | `""` | Google Gemini API key (primary) |
 | `OPENROUTER_API_KEY` | `""` | OpenRouter API key (alternative/fallback) |
 | `TELEGRAM_BOT_TOKEN` | `""` | Telegram Bot API token (enables Telegram channel) |
@@ -119,7 +166,7 @@ test/                 # Test suite (mirrors src/ structure)
 
 ### Workflow & Reliability
 - **Non-blocking Webhooks:** Both `/webhook` (WhatsApp) and `/webhook/telegram` return `202 Accepted` immediately. Processing happens in an isolated process via `spawn_fn`.
-- **Media Offloading via Temp Files:** Large incoming media (images, audio, video, documents, stickers) is saved by the bridge to `/tmp/amelie_midia_*` and read/deleted by the Gleam application, eliminating Mist HTTP body overflow. Telegram media is downloaded asynchronously using Bot API `getFile`.
+- **Media Offloading via Temp Files:** Large incoming media (images, audio, video, documents, stickers) is saved by the bridge inside `MEDIA_TEMP_DIR` (`/tmp/amelie-media`, `0700` spool) as `amelie_midia_*` and read/deleted by the Gleam application via `shell/arquivos_temporarios` + `amelie_ffi`, eliminating Mist HTTP body overflow. Telegram media is downloaded asynchronously using Bot API `getFile`.
 - **Deduplication & Transaction Audit:** Messages are tracked in the `transacoes` table to ensure at-most-once processing and retry tracking.
 - **Message Age Filter:** Messages older than 48 hours are ignored to prevent responding to old history on startup.
 - **Strict Telegram Privacy Filter:** Group chats in Telegram are categorically rejected (`chat.type != "private"`).
@@ -137,7 +184,7 @@ test/                 # Test suite (mirrors src/ structure)
 ### Coding Style
 - **Gleam Patterns:** Prefer `use` for monadic operations (Result, Option, Decoder).
 - **JSON Decoding:** Use `gleam_json` decoders. Note that `sqlight` decoders use positional indexing (`decode.at([0], ...)`).
-- **FFI:** Erlang FFI is used for system-level calls (OS environment, process spawning, file reading/deletion, memory inspection) in `src/amelie_ffi.erl`.
+- **FFI:** Minimal Erlang FFI in `src/amelie_ffi.erl` (`get_env/1`, `now_ms/0`, private media spool validation/IO, `post_multipart_gemini/4`, `video_tem_audio/1`, BEAM metrics, atomics slots, and `spawn_monitor`), exposed exclusively via allowlisted modules (`shell/sistema`, `shell/arquivos_temporarios`, `shell/tarefa_isolada`, `shell/ator_vivo`, `adaptadores/gemini_upload`, `adaptadores/whatsmeow_webhook`). Pure logic and HTTP/crypto helpers live in Gleam (`core/`, `gleam/crypto`, `gleam/regexp`).
 
 ## Key Logic Paths
 

@@ -110,7 +110,7 @@ A Amélie só atende conversas privadas, nos dois canais. No WhatsApp, a ponte d
 - `dominio/id_chat.IdChat` — opaque chat/user ID: `Telegram(Int)` or a WhatsApp JID. Build it with `telegram`, `whatsapp` (rejects text without `@` and anything starting with `tg:`) or `de_texto`; read it with `canal`, `numero_telegram`, `para_texto`. The text form (`tg:<n>` or the JID) exists only at the edges: SQLite, bridge/Bot API JSON, logs (`privacidade.mascarar`). Don't parse the `tg:` prefix anywhere else. The admin is `sistema.admin_chat_id() -> Option(IdChat)`.
 - `dominio/mensagem.Mensagem` — chat_id and remetente (`IdChat`), corpo (`Conteudo`), timestamp, em_grupo, menciona_bot, legenda.
 - `dominio/mensagem.Conteudo` — `Texto | Imagem | Audio | Video | Documento | Sticker | MidiaIndisponivel | Comando`.
-- `dominio/acao.Acao` — `GerarEEnviar | BuscarUrlEResponder | EnviarResposta | EnfileirarMidia | SalvarConfig | LimparHistorico | AlterarModelo | SnapshotHistorico | NaoResponder`.
+- `dominio/acao.Acao` — `GerarEEnviar | BuscarUrlEResponder | EnviarResposta | EnfileirarMidia | SalvarConfig | LimparHistorico | AlterarModelo | SnapshotHistorico | SolicitarPareamento | ConsultarStatus | ResetarWhatsApp | DesbloquearChat | ConsultarSpammers | NaoResponder`.
 - `dominio/config.Config` — per-chat configuration (provedor, modelo default `gemini-3.5-flash-lite`, historico_max, media toggles, modo_descricao).
 - `dominio/provedor.Provedor` — `Gemini | OpenRouter`. Text names exist only at the edges (`providers.yaml`, SQLite, `.modelo`); `provedores_config.validar_modelo` returns the typed provider, and an unknown name read from SQLite falls back to `Gemini`.
 - `dominio/transacao.TipoEntrega` — `RespostaTexto | RespostaIA | DescricaoMidia(TipoMidia)`, stored as text in `transacoes.tipo`; keep `tipo_entrega_para_string` values stable.
@@ -118,17 +118,17 @@ A Amélie só atende conversas privadas, nos dois canais. No WhatsApp, a ponte d
 
 ### Ports (Abstract interfaces as record-of-functions)
 
-`shell/` reaches external services only through these ports; `amelie.gleam` is the only place that builds adapters. Allowed imports per layer: `dominio` → `dominio`; `portas` → `dominio`; `core` → `core`, `dominio` (never `portas`); `adaptadores` → `adaptadores`, `dominio`, `portas`; `shell` → `shell`, `core`, `dominio`, `portas` (never `adaptadores`). `test/arquitetura_test.gleam` enforces this table on every `gleam test`, and also keeps infrastructure libraries (`sqlight`, `mist`, `gleam/httpc`) out of everything but `adaptadores` and the entry point. `shell/despachante_ia` routes AI calls to the configured provider's `IAPorta`. `dominio/provedores_config` only parses YAML text — the entry point reads `config/providers.yaml`.
+`shell/` reaches external services only through these ports; `amelie.gleam` is the only place that builds adapters. Allowed imports per layer: `dominio` → `dominio`; `portas` → `dominio`; `core` → `core`, `dominio` (never `portas`); `adaptadores` → `adaptadores`, `core`, `dominio`, `portas`; `shell` → `shell`, `core`, `dominio`, `portas` (never `adaptadores`). `test/arquitetura_test.gleam` enforces this table and keeps infrastructure/effect libraries (`sqlight`, `mist`, `gleam/httpc`, `simplifile`, `dot_env`, `logging`, `gleam/erlang`, `gleam/otp`, and `@external`) restricted on every `gleam test`. `shell/despachante_ia` routes AI calls to the configured provider's `IAPorta`. `dominio/provedores_config` only parses YAML text — the entry point reads `config/providers.yaml`.
 
 
 - `portas/mensageiro_porta.MensageiroPorta` — send messages and reactions (WhatsApp bridge, Telegram).
 - `portas/ia_porta.IAPorta` — Gemini / OpenRouter AI operations (text, image, audio, video, document, file upload/poll/delete).
 - `portas/config_porta.ConfigPorta` — per-chat config persistence.
-- `portas/historico_porta.HistoricoPorta` — conversation history persistence and snapshots.
-- `portas/transacao_porta.TransacaoPorta` — delivery tracking and offline queue persistence.
-- `portas/usuario_porta.UsuarioPorta` — user registration and listing.
-- `portas/grupo_porta.GrupoPorta` — group registration and listing.
-- `portas/prompt_porta.PromptPorta` — custom system prompts persistence.
+- `portas/historico_porta.HistoricoPorta` — conversation history persistence.
+- `portas/transacao_porta.TransacaoPorta` — delivery tracking, offline queue persistence, and incoming message deduplication.
+- `portas/usuario_porta.UsuarioPorta` — user registration and counting.
+- `portas/spammer_porta.SpammerPorta` — anti-spam incident persistence and top offender queries.
+- `portas/video_contexto_porta.VideoContextoPorta` — active video follow-up context persistence and expiration cleanup.
 - `portas/ponte_porta.PontePorta` — whatsmeow bridge operations other than messaging: status, pairing code, session reset, page fetch (`/fetch`). Also holds what the bridge sends in: `Webhook(msg, arquivo)` and `EventoPonte`.
 - `portas/armazenamento_porta.ArmazenamentoPorta` — storage health (`verificar`), used by `shell/saude`.
 - `portas/telegram_porta.TelegramPorta` — Bot API operations other than messaging: `getUpdates` long polling, chat actions (typed `AcaoChat`), file download.
@@ -136,16 +136,14 @@ A Amélie só atende conversas privadas, nos dois canais. No WhatsApp, a ponte d
 ### Adapters
 
 - `adaptadores/whatsmeow_http` → implements `MensageiroPorta` (`criar`) and `PontePorta` (`criar_ponte`) for WhatsApp (calls Go bridge, parses structured `APIError` and network errors).
-- `adaptadores/telegram_http` → implements `MensageiroPorta` (`criar`) and `TelegramPorta` (`criar_api`) for Telegram (sends text, chat actions, reactions, downloads media).
+- `adaptadores/telegram_http` → implements `MensageiroPorta` (`criar`) and `TelegramPorta` (`criar_api`) for Telegram (sends text, chat actions, reactions, downloads media; uses `core/telegram_html`).
 - `adaptadores/whatsmeow_webhook` → inbound: decodes the bridge's JSON (`decodificar_webhook`, `decodificar_evento`) and validates media paths in the spool. Counterpart of `telegram_webhook`.
 - `adaptadores/roteador_mensageiro` → routes calls to `whatsmeow_http` or `telegram_http` by `id_chat.canal`.
-- `adaptadores/gemini_http` → implements `IAPorta` (Google Gemini REST & File API).
+- `adaptadores/cliente_http` → shared `gleam/httpc` client and structured HTTP/network error classifier (`ErroComunicacao` / `ErroIA` / `ErroTimeout`).
+- `adaptadores/gemini_http`, `adaptadores/gemini_upload`, `adaptadores/gemini_url`, `adaptadores/gemini_diagnostico` → implement `IAPorta` (Google Gemini REST & File API multipart upload).
 - `adaptadores/openrouter_http` → implements `IAPorta` (OpenRouter API).
-- `adaptadores/config_sqlite` → implements `ConfigPorta` (includes auto-migration to `gemini-3.5-flash-lite`).
-- `adaptadores/historico_sqlite` → implements `HistoricoPorta`.
-- `adaptadores/transacao_sqlite` → implements `TransacaoPorta`.
-- `adaptadores/usuario_sqlite`, `grupo_sqlite`, `prompt_sqlite` → SQLite storage.
-- `adaptadores/armazenamento_sqlite` → implements `ArmazenamentoPorta` (`SELECT 1`).
+- `adaptadores/sqlite_aux` → shared SQLite WAL connection-pair setup (`Escritor`/`Leitor`), DDL and query helpers.
+- `adaptadores/config_sqlite`, `historico_sqlite`, `transacao_sqlite`, `usuario_sqlite`, `spammer_sqlite`, `video_contexto_sqlite`, `armazenamento_sqlite` → SQLite port implementations.
 
 ### Commands
 
@@ -170,10 +168,11 @@ Messages starting with `.` or `/` (or without prefix where supported) are parsed
 
 ### FFI
 
-`src/amelie_ffi.erl` provides Erlang FFI for:
-- `get_env/1`, `now_ms/0` — OS environment variables and wall clock. Shell modules use them only through `shell/sistema` (`ler_env`, `ler_env_ou`, `agora_ms`, `agora_s`, `admin_chat_id`, `url_ponte`), which also offers `disparar` for unlinked processes; don't redeclare these externals elsewhere.
-- `read_file/1` and `delete_file/1` — temporary media file reading and cleanup.
-- `total_memory/0`, `processes_memory/0`, `process_count/0` — BEAM runtime metrics.
+`src/amelie_ffi.erl` provides minimal Erlang FFI, accessible only through the allowlisted wrapper modules verified by `test/arquitetura_test.gleam`:
+- `get_env/1`, `now_ms/0`, `ensure_applications_started/0`, `criar_vagas/1`, `reservar_vaga/1`, `liberar_vaga/1`, `memoria_total_mb/0`, `memoria_processos_mb/0`, `contagem_processos/0` — exposed via `shell/sistema`.
+- `validate_bridge_media/1`, `read_bridge_media/1`, `write_private_media/1`, `limpar_midias_antigas/1`, `delete_file/1` — private media spool (`MEDIA_TEMP_DIR`, `0700`) via `shell/arquivos_temporarios` and `adaptadores/whatsmeow_webhook`.
+- `video_tem_audio/1` (`ffprobe` port in an ephemeral linked process) and `criar_e_monitorar/1`, `criar_ligado_e_monitorar/1`, `sair_falha_tarefa/0` — via `shell/fila_midia`/`shell/sistema` and `shell/tarefa_isolada`.
+- `post_multipart_gemini/4` — binary HTTP multipart POST via `adaptadores/gemini_upload`.
 
 ## Regras de trabalho
 

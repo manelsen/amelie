@@ -9,8 +9,8 @@ This is a Gleam/BEAM WhatsApp bot with a small Go bridge. Main Gleam code lives 
 - `gleam deps download`: fetch Gleam dependencies from `gleam.toml`.
 - `gleam test`: run the Gleam test suite with Gleeunit.
 - `gleam format`: format Gleam source and tests before committing.
-- `gleam run`: run the Gleam app locally; configure `.env` and ensure a bridge is available.
-- `cd whatsmeow-bridge && go test ./...`: run bridge unit tests.
+- `gleam run`: run the Gleam app locally; configure `.env` (including `BRIDGE_TOKEN` with at least 32 characters) and ensure a bridge is available.
+- `cd whatsmeow-bridge && go test -race -count=1 ./...`: run bridge unit tests.
 - `cd whatsmeow-bridge && go build .`: build the bridge binary.
 - `docker compose up --build`: build and run the full app plus bridge wiring locally.
 
@@ -28,4 +28,4 @@ Recent history uses Conventional Commits in Portuguese, such as `fix(whatsapp): 
 
 ## Security & Configuration Tips
 
-Do not commit `.env`, `db/`, cookies, API keys, or generated media. Start from `.env.example`, keep provider settings in `config/providers.yaml`, and document any new required environment variable in both places when applicable.
+Do not commit `.env`, `db/`, cookies, API keys, or generated media. Start from `.env.example`, define a random `BRIDGE_TOKEN` (>= 32 characters), keep temporary media isolated under `MEDIA_TEMP_DIR` (`/tmp/amelie-media`), keep provider settings in `config/providers.yaml`, and document any new required environment variable in both places when applicable.

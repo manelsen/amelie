@@ -1,13 +1,55 @@
 // Testes do Circuit Breaker e contenção no estado SemiAberto.
 
-import gleam/erlang/process
+import gleam/erlang/process.{type Subject}
 import gleam/option
+import gleam/otp/actor
 import gleeunit/should
 import shell/disjuntor.{
-  Aberto, Config, Fechado, SemiAberto, iniciar_com_config, obter_estado,
-  pode_executar, registrar_falha, registrar_sucesso,
+  type Config, Aberto, Config, Fechado, SemiAberto, iniciar_actor_com_relogio,
+  iniciar_com_config, obter_estado, pode_executar, registrar_falha,
+  registrar_sucesso,
 }
 import shell/sistema
+
+type MsgRelogio {
+  Ler(Subject(Int))
+  Avancar(Int)
+}
+
+fn relogio_controlavel(inicial_ms: Int) -> Subject(MsgRelogio) {
+  let assert Ok(started) =
+    actor.new(inicial_ms)
+    |> actor.on_message(fn(agora, msg) {
+      case msg {
+        Ler(resp) -> {
+          process.send(resp, agora)
+          actor.continue(agora)
+        }
+        Avancar(delta) -> actor.continue(agora + delta)
+      }
+    })
+    |> actor.start
+  started.data
+}
+
+fn iniciar_com_relogio(
+  cfg: Config,
+  aviso: disjuntor.Aviso,
+  relogio: Subject(MsgRelogio),
+) {
+  let assert Ok(started) =
+    iniciar_actor_com_relogio(cfg, option.None, aviso, fn() {
+      process.call(relogio, 1000, Ler)
+    })
+  started.data
+}
+
+fn avancar_relogio(relogio: Subject(MsgRelogio), delta_ms: Int) -> Nil {
+  process.send(relogio, Avancar(delta_ms))
+  // Barreira para garantir que o incremento ocorreu antes da próxima leitura.
+  let _ = process.call(relogio, 1000, Ler)
+  Nil
+}
 
 pub fn circuito_inicia_fechado_e_permite_execucao_test() {
   let cfg = Config(limite_falhas: 3, reset_ms: 100, timeout_sondagem_ms: 50)
@@ -62,18 +104,19 @@ pub fn circuito_bloqueia_durante_resfriamento_test() {
 }
 
 pub fn semi_aberto_permite_apenas_um_probe_concorrente_test() {
-  // Reset rápido de 40ms para teste determinístico
+  let relogio = relogio_controlavel(1_000_000)
   let cfg = Config(limite_falhas: 2, reset_ms: 40, timeout_sondagem_ms: 200)
-  let assert Ok(cb) = iniciar_com_config(cfg)
+  let cb = iniciar_com_relogio(cfg, disjuntor.sem_aviso(), relogio)
 
   registrar_falha(cb)
   registrar_falha(cb)
+  sincronizar(cb)
 
   // Circuito aberto
   pode_executar(cb) |> should.be_false
 
-  // Aguarda expirar reset_ms
-  process.sleep(50)
+  // Avança o relógio além de reset_ms
+  avancar_relogio(relogio, 50)
 
   // 1ª chamada transiciona para SemiAberto e recebe True (prova única)
   pode_executar(cb) |> should.be_true
@@ -98,13 +141,15 @@ pub fn semi_aberto_permite_apenas_um_probe_concorrente_test() {
 }
 
 pub fn semi_aberto_reabre_em_caso_de_falha_do_probe_test() {
+  let relogio = relogio_controlavel(1_000_000)
   let cfg = Config(limite_falhas: 2, reset_ms: 40, timeout_sondagem_ms: 200)
-  let assert Ok(cb) = iniciar_com_config(cfg)
+  let cb = iniciar_com_relogio(cfg, disjuntor.sem_aviso(), relogio)
 
   registrar_falha(cb)
   registrar_falha(cb)
+  sincronizar(cb)
 
-  process.sleep(50)
+  avancar_relogio(relogio, 50)
 
   // Primeiro probe liberado
   pode_executar(cb) |> should.be_true
@@ -120,14 +165,15 @@ pub fn semi_aberto_reabre_em_caso_de_falha_do_probe_test() {
 }
 
 pub fn semi_aberto_permite_novo_probe_apos_timeout_do_anterior_test() {
-  // timeout_sondagem_ms de 30ms
+  let relogio = relogio_controlavel(1_000_000)
   let cfg = Config(limite_falhas: 2, reset_ms: 40, timeout_sondagem_ms: 30)
-  let assert Ok(cb) = iniciar_com_config(cfg)
+  let cb = iniciar_com_relogio(cfg, disjuntor.sem_aviso(), relogio)
 
   registrar_falha(cb)
   registrar_falha(cb)
+  sincronizar(cb)
 
-  process.sleep(50)
+  avancar_relogio(relogio, 50)
 
   // 1º probe iniciado
   pode_executar(cb) |> should.be_true
@@ -136,7 +182,7 @@ pub fn semi_aberto_permite_novo_probe_apos_timeout_do_anterior_test() {
   pode_executar(cb) |> should.be_false
 
   // Se o probe original sumir ou travar, após timeout_sondagem_ms um novo probe pode tentar
-  process.sleep(40)
+  avancar_relogio(relogio, 40)
   pode_executar(cb) |> should.be_true
 }
 
@@ -148,10 +194,9 @@ fn transicoes(caixa: process.Subject(disjuntor.Transicao)) -> disjuntor.Aviso {
 
 pub fn circuito_avisa_quando_abre_e_quando_volta_test() {
   let caixa = process.new_subject()
+  let relogio = relogio_controlavel(1_000_000)
   let cfg = Config(limite_falhas: 2, reset_ms: 10, timeout_sondagem_ms: 50)
-  let assert Ok(iniciado) =
-    disjuntor.iniciar_actor(cfg, option.None, transicoes(caixa))
-  let cb = iniciado.data
+  let cb = iniciar_com_relogio(cfg, transicoes(caixa), relogio)
 
   registrar_falha(cb)
   sincronizar(cb)
@@ -159,7 +204,7 @@ pub fn circuito_avisa_quando_abre_e_quando_volta_test() {
   registrar_falha(cb)
   process.receive(caixa, 100) |> should.equal(Ok(disjuntor.Abriu))
 
-  process.sleep(20)
+  avancar_relogio(relogio, 20)
   // Aberto → SemiAberto não é transição avisada.
   pode_executar(cb) |> should.be_true
   sincronizar(cb)
@@ -167,18 +212,17 @@ pub fn circuito_avisa_quando_abre_e_quando_volta_test() {
 
   registrar_sucesso(cb)
   let assert Ok(disjuntor.Fechou(fora_ms)) = process.receive(caixa, 100)
-  { fora_ms >= 0 } |> should.be_true
+  { fora_ms >= 20 } |> should.be_true
 }
 
 pub fn prova_que_falha_nao_reavisa_test() {
   let caixa = process.new_subject()
+  let relogio = relogio_controlavel(1_000_000)
   let cfg = Config(limite_falhas: 1, reset_ms: 10, timeout_sondagem_ms: 50)
-  let assert Ok(iniciado) =
-    disjuntor.iniciar_actor(cfg, option.None, transicoes(caixa))
-  let cb = iniciado.data
+  let cb = iniciar_com_relogio(cfg, transicoes(caixa), relogio)
   registrar_falha(cb)
   process.receive(caixa, 100) |> should.equal(Ok(disjuntor.Abriu))
-  process.sleep(20)
+  avancar_relogio(relogio, 20)
   pode_executar(cb) |> should.be_true
   // SemiAberto → Aberto: continua a mesma queda.
   registrar_falha(cb)

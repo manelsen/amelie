@@ -13,15 +13,6 @@ pub type Acao {
   EnfileirarMidia(chat_id: IdChat, tipo: TipoMidia)
   SalvarConfig(config: Config)
   LimparHistorico(chat_id: IdChat)
-  // Prompts nomeados
-  SalvarPrompt(chat_id: IdChat, nome: String, texto: String)
-  ExcluirPrompt(chat_id: IdChat, nome: String)
-  AtivarPrompt(chat_id: IdChat, nome: String)
-  ListarPrompts(chat_id: IdChat)
-  // Métricas
-  ConsultarMetricas(chat_id: IdChat)
-  ListarUsuarios(chat_id: IdChat)
-  ListarGrupos(chat_id: IdChat)
   // Modelo/provedor
   AlterarModelo(chat_id: IdChat, provedor: Provedor, modelo: String)
   // Manutenção

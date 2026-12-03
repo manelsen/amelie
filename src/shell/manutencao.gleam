@@ -32,7 +32,7 @@ pub type DependenciasManutencao {
   )
 }
 
-pub type MensagemManutencao {
+pub opaque type MensagemManutencao {
   /// Disparo periódico. `marca` identifica o timer: o ator só aceita o Tick
   /// cuja marca é a do timer que ele mesmo agendou por último. `send_after`
   /// para um nome resolve o destino só na entrega, então um timer agendado
@@ -42,7 +42,7 @@ pub type MensagemManutencao {
   ExecutarManutencao(resposta: Subject(Nil))
 }
 
-pub type EstadoManutencao {
+type EstadoManutencao {
   EstadoManutencao(
     deps: DependenciasManutencao,
     intervalo_ms: Int,
@@ -164,14 +164,9 @@ pub fn executar_agora(manutencao: Subject(MensagemManutencao)) -> Nil {
   Nil
 }
 
-/// Agenda execução periódica das rotinas de manutenção.
-pub fn agendar(transacoes: TransacaoPorta, intervalo_ms: Int) -> Nil {
-  let _ = iniciar_actor(transacoes, intervalo_ms, None)
-  Nil
-}
-
-pub fn agendar_padrao(transacoes: TransacaoPorta) -> Nil {
-  agendar(transacoes, intervalo_padrao_ms)
+/// Simula a chegada de um tick órfão (de encarnação anterior do ator).
+pub fn enviar_tick_obsoleto(manutencao: Subject(MensagemManutencao)) -> Nil {
+  process.send(manutencao, Tick(reference.new()))
 }
 
 /// Executa ciclo de manutenção apenas de mídias temporárias e transações.

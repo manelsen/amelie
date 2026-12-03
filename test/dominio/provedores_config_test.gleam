@@ -1,7 +1,6 @@
 import dominio/config
 import dominio/provedor
 import dominio/provedores_config
-import gleam/dict
 import gleam/list
 import gleeunit/should
 import helpers/fixtures
@@ -42,16 +41,9 @@ pub fn validar_modelo_devolve_o_provedor_test() {
 pub fn validar_modelo_recusa_provedor_sem_adaptador_test() {
   // Um provedor listado no YAML, mas sem adaptador, antes caía no Gemini
   // sem aviso.
-  let cfg =
-    provedores_config.ProvedoresConfig(
-      provedores: dict.from_list([
-        #(
-          "anthropic",
-          provedores_config.ProvedorConfigurado(nome: "Anthropic", modelos: [
-            "claude",
-          ]),
-        ),
-      ]),
+  let assert Ok(cfg) =
+    provedores_config.parsear(
+      "providers:\n  anthropic:\n    name: Anthropic\n    models:\n      - claude\n",
     )
   provedores_config.validar_modelo(cfg, "anthropic", "claude")
   |> should.be_error

@@ -67,7 +67,6 @@ pub fn criar_par(conns: Conexoes) -> transacao_porta.TransacaoPorta {
       atualizar_erro(conns.escrita, id, erro_msg, tentativas)
     },
     obter_pendentes: fn() { obter_pendentes(conns) },
-    obter_por_chat: fn(chat_id) { obter_por_chat(conns.leitura, chat_id) },
     marcar_entregue: fn(id) { marcar_entregue(conns.escrita, id) },
     limpar_antigas: fn() { limpar_antigas(conns.escrita) },
     foi_recebida: fn(chat_id, msg_id) {
@@ -202,7 +201,9 @@ fn descartar(
   )
 }
 
-fn obter_por_chat(
+/// Consulta transações de um chat específico diretamente no SQLite.
+/// Mantida fora da `TransacaoPorta` e usada na suíte de integração.
+pub fn obter_por_chat(
   conn: sqlight.Connection,
   chat_id: IdChat,
 ) -> Result(List(t.Transacao), Erro) {

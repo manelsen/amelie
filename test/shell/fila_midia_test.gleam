@@ -1,7 +1,6 @@
 // Testes do processamento assíncrono da fila de mídia: descrição pela IA,
 // entrega, histórico e contexto de vídeo para follow-up.
 
-import core/metricas_resumo
 import dominio/acao.{MidiaAudio, MidiaImagem, MidiaVideo}
 import dominio/erro
 import dominio/id_chat
@@ -240,14 +239,15 @@ pub fn falha_da_ia_avisa_usuario_e_nao_grava_historico_test() {
 
 pub fn midia_concluida_conta_na_metrica_test() {
   // O /status mostrava "Mídias processadas: 0" com mídias atendidas.
-  let contador = process.new_subject()
+  let assert Ok(contador) = metricas.iniciar()
+  let envios = process.new_subject()
   let assert Ok(filas) = fila_midia.iniciar_todas()
   let msg = fixtures.mensagem_audio()
   let ctx =
     fila_midia.Contexto(
       ..contexto(
         portas_fake.ia_ok("Olá."),
-        portas_fake.mensageiro_ok(),
+        portas_fake.mensageiro_capturar(envios),
         portas_fake.historico_vazio(),
         portas_fake.video_contexto_noop(),
       ),
@@ -257,14 +257,12 @@ pub fn midia_concluida_conta_na_metrica_test() {
   fila_midia.enfileirar(filas, msg.chat_id, msg, MidiaAudio, ctx)
   |> should.be_ok
 
-  process.receive(contador, espera_ms)
-  |> should.equal(
-    Ok(metricas.Incrementar(metricas_resumo.MidiaPorTipo(MidiaAudio))),
-  )
+  let assert Ok(#(_, _)) = process.receive(envios, espera_ms)
+  metricas.consultar(contador).audios |> should.equal(1)
 }
 
 pub fn midia_com_falha_nao_conta_na_metrica_test() {
-  let contador = process.new_subject()
+  let assert Ok(contador) = metricas.iniciar()
   let envios = process.new_subject()
   let assert Ok(filas) = fila_midia.iniciar_todas()
   let msg = fixtures.mensagem_imagem()
@@ -283,10 +281,10 @@ pub fn midia_com_falha_nao_conta_na_metrica_test() {
   |> should.be_ok
 
   // O aviso de falha só sai depois que a IA falhou: a partir daí o
-  // incremento, se houvesse, já teria sido enviado.
+  // incremento, se houvesse, já teria sido contado.
   let assert Ok(#(_, aviso)) = process.receive(envios, espera_ms)
   aviso |> should.equal(fila_midia.aviso_falha_midia)
-  process.receive(contador, 100) |> should.be_error
+  metricas.consultar(contador).imagens |> should.equal(0)
 }
 
 pub fn job_que_quebra_avisa_e_nao_derruba_a_fila_test() {

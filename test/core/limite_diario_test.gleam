@@ -5,7 +5,6 @@ import core/anti_spam.{
   limite_diario_mensagens, limpar_inativos, novo_estado,
 }
 import dominio/id_chat.{type IdChat}
-import gleam/dict
 import gleam/option.{None, Some}
 import gleeunit/should
 import helpers/fixtures
@@ -149,7 +148,7 @@ pub fn pausa_nao_zera_o_teto_test() {
   // registro e o contador recomeçava do zero.
   let depois = t + 7_200_000
   let limpo = limpar_inativos(e, depois, 3_600_000)
-  dict.has_key(limpo, fixtures.id("chat_a@c.us")) |> should.be_true
+  anti_spam.quantidade_chats(limpo) |> should.equal(1)
 
   let #(_e2, d) =
     avaliar(
@@ -166,7 +165,7 @@ pub fn pausa_nao_zera_o_teto_test() {
 pub fn admin_nao_tem_teto_test() {
   let admin = fixtures.id("tg:12345")
   let estado = admin_envia(novo_estado(), admin, limite_diario_mensagens + 5, 1)
-  dict.size(estado) |> should.equal(0)
+  anti_spam.quantidade_chats(estado) |> should.equal(0)
 }
 
 fn admin_envia(
