@@ -7,6 +7,7 @@ import adaptadores/openrouter_http
 import adaptadores/prompt_sqlite
 import adaptadores/roteador_mensageiro
 import adaptadores/spammer_sqlite
+import adaptadores/sqlite_aux
 import adaptadores/telegram_http
 import adaptadores/telegram_webhook
 import adaptadores/transacao_sqlite
@@ -42,7 +43,6 @@ import shell/seguranca_http
 import shell/sistema
 import shell/tratador/base.{type Portas, Portas}
 import simplifile
-import sqlight
 
 import dot_env
 import logging
@@ -97,26 +97,30 @@ pub fn main() {
     })
     |> result.unwrap(provedores_config.padrao())
 
-  use conn <- sqlight.with_connection(db_path)
+  let conns =
+    sqlite_aux.abrir_par(db_path)
+    |> result.lazy_unwrap(fn() {
+      panic as "falha ao abrir ou configurar conexões SQLite"
+    })
+  let armazenamento = armazenamento_sqlite.criar_par(conns)
+  let assert Ok(Nil) = armazenamento.verificar()
+    as "falha ao verificar saúde inicial do SQLite"
 
-  let _ = sqlight.exec("PRAGMA journal_mode = WAL;", conn)
-  let _ = sqlight.exec("PRAGMA busy_timeout = 5000;", conn)
-  let _ = sqlight.exec("PRAGMA synchronous = NORMAL;", conn)
-
-  let config_p = config_sqlite.criar(conn)
-  let historico_p = historico_sqlite.criar(conn)
-  let prompts_p = prompt_sqlite.criar(conn)
-  let usuarios_p = usuario_sqlite.criar(conn)
-  let grupos_p = grupo_sqlite.criar(conn)
-  let transacoes_p = transacao_sqlite.criar(conn)
-  let spammers_p = spammer_sqlite.criar(conn)
-  let video_contexto_p = video_contexto_sqlite.criar(conn)
+  let config_p = config_sqlite.criar_par(conns)
+  let historico_p = historico_sqlite.criar_par(conns)
+  let prompts_p = prompt_sqlite.criar_par(conns)
+  let usuarios_p = usuario_sqlite.criar_par(conns)
+  let grupos_p = grupo_sqlite.criar_par(conns)
+  let transacoes_p = transacao_sqlite.criar_par(conns)
+  let spammers_p = spammer_sqlite.criar_par(conns)
+  let video_contexto_p = video_contexto_sqlite.criar_par(conns)
   let conexao_ponte =
     whatsmeow_http.Conexao(url: url_ponte, token: bridge_token)
   let whatsapp = whatsmeow_http.criar(conexao_ponte)
   let telegram = telegram_http.criar(telegram_bot_token)
   let mensageiro = roteador_mensageiro.criar(whatsapp, telegram)
   let ponte = whatsmeow_http.criar_ponte(conexao_ponte)
+  let gemini_base = gemini_http.criar(gemini_api_key)
 
   // O admin recebe os avisos (ponte, provedores de IA, anti-spam) pelo
   // Telegram; sem bot, não há a quem avisar.
@@ -126,10 +130,12 @@ pub fn main() {
   }
 
   let #(_supervisor, procs) =
-    arvore_supervisao.iniciar_completo(
+    arvore_supervisao.iniciar_com_manutencao(
       transacoes_p,
       mensageiro,
       ponte,
+      video_contexto_p,
+      gemini_base.deletar_arquivo,
       manutencao_intervalo_ms,
       admin_avisos,
     )
@@ -138,7 +144,7 @@ pub fn main() {
     })
 
   let gemini_ia =
-    gemini_http.criar(gemini_api_key)
+    gemini_base
     |> ia_resiliente.envolver(procs.cb_gemini, procs.cache_gemini)
   let openrouter_ia =
     openrouter_http.criar(openrouter_api_key)
@@ -182,7 +188,7 @@ pub fn main() {
     criar_rotas(
       portas: portas,
       atrasadas: procs.fila_atrasadas,
-      armazenamento: armazenamento_sqlite.criar(conn),
+      armazenamento: armazenamento,
       telegram_secret: telegram_secret_token,
       telegram_api: telegram_api,
       telegram_ativo: telegram_bot_token != "",

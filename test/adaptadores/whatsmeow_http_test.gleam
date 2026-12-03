@@ -9,7 +9,10 @@ import gleam/httpc
 import gleam/int
 import gleeunit/should
 import mist
+import portas/armazenamento_porta.{ArmazenamentoPorta}
 import portas/ponte_porta
+import shell/saude
+import shell/sistema
 
 fn iniciar_ponte_falsa(
   handler: fn(request.Request(mist.Connection)) ->
@@ -94,6 +97,25 @@ pub fn resetar_sessao_trata_200_e_erro_json_test() {
   whatsmeow_http.resetar_sessao(conn, "") |> should.equal(Ok(Nil))
   whatsmeow_http.resetar_sessao(conn, "5531999990000")
   |> should.equal(Error("falha interna na ponte"))
+}
+
+pub fn health_nao_trava_quando_ponte_congela_com_timeout_curto_test() {
+  let url =
+    iniciar_ponte_falsa(fn(_req) {
+      process.sleep(500)
+      resp_json(200, "{\"connected\":true,\"logged_in\":true}")
+    })
+  let conn = whatsmeow_http.Conexao(url: url, token: "tok")
+  let ponte = whatsmeow_http.criar_ponte_com_timeout(conn, 100)
+  let arm = ArmazenamentoPorta(verificar: fn() { Ok(Nil) })
+
+  let inicio = sistema.agora_ms()
+  let #(codigo, corpo) = saude.publica(arm, ponte)
+  let decorrido = sistema.agora_ms() - inicio
+
+  codigo |> should.equal(200)
+  corpo |> should.equal("{\"status\":\"degraded\"}")
+  { decorrido < 400 } |> should.be_true
 }
 
 pub fn erro_estruturado_preserva_codigo_e_mensagem_test() {

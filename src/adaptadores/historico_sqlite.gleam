@@ -1,9 +1,11 @@
 // Adaptador SQLite para histórico de conversa por chat.
 // Implementa HistoricoPorta usando sqlight.
 
+import adaptadores/sqlite_aux.{type Conexoes}
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Turno, TurnoAssistente, TurnoUsuario}
+import gleam/bool
 import gleam/dynamic/decode
 import gleam/list
 import gleam/result
@@ -31,12 +33,16 @@ const schema_idx =
   ON historico (chat_id, id)"
 
 pub fn criar(conn: sqlight.Connection) -> HistoricoPorta {
-  let _ = sqlight.exec(schema, conn)
-  let _ = sqlight.exec(schema_idx, conn)
+  criar_par(sqlite_aux.uma(conn))
+}
+
+pub fn criar_par(conns: Conexoes) -> HistoricoPorta {
+  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "historico", schema)
+  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "historico_idx", schema_idx)
   HistoricoPorta(
-    obter: fn(chat_id) { obter(conn, chat_id) },
-    adicionar: fn(chat_id, turnos) { adicionar(conn, chat_id, turnos) },
-    limpar: fn(chat_id) { limpar(conn, chat_id) },
+    obter: fn(chat_id) { obter(conns.leitura, chat_id) },
+    adicionar: fn(chat_id, turnos) { adicionar(conns.escrita, chat_id, turnos) },
+    limpar: fn(chat_id) { limpar(conns.escrita, chat_id) },
   )
 }
 
@@ -49,13 +55,12 @@ fn obter(
      WHERE chat_id = ?
      ORDER BY id ASC"
 
-  sqlight.query(
+  sqlite_aux.consultar(
+    conn,
     sql,
-    on: conn,
-    with: [sqlight.text(id_chat.para_texto(chat_id))],
-    expecting: turno_decoder(),
+    [sqlight.text(id_chat.para_texto(chat_id))],
+    turno_decoder(),
   )
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 fn turno_decoder() -> decode.Decoder(Turno) {
@@ -74,7 +79,7 @@ fn adicionar(
   chat_id: IdChat,
   turnos: List(Turno),
 ) -> Result(Nil, Erro) {
-  use <- se_houver(turnos)
+  use <- bool.guard(when: list.is_empty(turnos), return: Ok(Nil))
   let chat = sqlight.text(id_chat.para_texto(chat_id))
   let linhas = list.map(turnos, fn(_) { "(?, ?, ?)" }) |> string.join(", ")
   let valores =
@@ -85,21 +90,12 @@ fn adicionar(
       }
       [chat, sqlight.text(papel), sqlight.text(conteudo)]
     })
-  sqlight.query(
+  use _ <- result.try(sqlite_aux.executar(
+    conn,
     "INSERT INTO historico (chat_id, papel, conteudo) VALUES " <> linhas,
-    on: conn,
-    with: valores,
-    expecting: decode.dynamic,
-  )
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
-  |> result.try(fn(_) { podar(conn, chat) })
-}
-
-fn se_houver(turnos: List(Turno), seguir: fn() -> Result(Nil, Erro)) {
-  case turnos {
-    [] -> Ok(Nil)
-    _ -> seguir()
-  }
+    valores,
+  ))
+  podar(conn, chat)
 }
 
 /// Apaga os turnos do chat além dos `turnos_guardados_por_chat` mais novos.
@@ -109,24 +105,11 @@ fn podar(conn: sqlight.Connection, chat: sqlight.Value) -> Result(Nil, Erro) {
      WHERE chat_id = ?1
        AND id <= (SELECT id FROM historico WHERE chat_id = ?1
                   ORDER BY id DESC LIMIT 1 OFFSET ?2)"
-  sqlight.query(
-    sql,
-    on: conn,
-    with: [chat, sqlight.int(turnos_guardados_por_chat)],
-    expecting: decode.dynamic,
-  )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
+  sqlite_aux.executar(conn, sql, [chat, sqlight.int(turnos_guardados_por_chat)])
 }
 
 fn limpar(conn: sqlight.Connection, chat_id: IdChat) -> Result(Nil, Erro) {
-  let sql = "DELETE FROM historico WHERE chat_id = ?"
-  sqlight.query(
-    sql,
-    on: conn,
-    with: [sqlight.text(id_chat.para_texto(chat_id))],
-    expecting: decode.dynamic,
-  )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
+  sqlite_aux.executar(conn, "DELETE FROM historico WHERE chat_id = ?", [
+    sqlight.text(id_chat.para_texto(chat_id)),
+  ])
 }

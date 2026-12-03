@@ -221,13 +221,20 @@ fn aguardar_sessao(state: Estado, tx: t.Transacao, agora: Int) -> Nil {
     Some(id) ->
       case agora - tx.criado_em > prazo_espera_sessao_s {
         True -> {
-          let _ =
-            state.transacoes.atualizar_erro(
-              id,
-              "sessão do WhatsApp indisponível além do prazo de espera",
-              tx.tentativas,
-            )
-          let _ = state.transacoes.atualizar_status(id, t.Descartada)
+          state.transacoes.atualizar_erro(
+            id,
+            "sessão do WhatsApp indisponível além do prazo de espera",
+            tx.tentativas,
+          )
+          |> sistema.registrar_falha(
+            "FilaOffline: falha ao registrar expiração da transação "
+            <> int.to_string(id),
+          )
+          state.transacoes.atualizar_status(id, t.Descartada)
+          |> sistema.registrar_falha(
+            "FilaOffline: falha ao descartar transação expirada "
+            <> int.to_string(id),
+          )
           logging.log(
             logging.Warning,
             "FilaOffline: transação "
@@ -264,7 +271,12 @@ fn reenviar_transacao(state: Estado, tx: t.Transacao) -> Bool {
 
           case state.mensageiro.enviar(tx.chat_id, tx.conteudo) {
             Ok(_) -> {
-              let _ = state.transacoes.marcar_entregue(id)
+              state.transacoes.marcar_entregue(id)
+              |> sistema.registrar_falha(
+                "FilaOffline: falha ao marcar transação "
+                <> int.to_string(id)
+                <> " como entregue",
+              )
               logging.log(
                 logging.Info,
                 "FilaOffline: transação "
@@ -276,12 +288,15 @@ fn reenviar_transacao(state: Estado, tx: t.Transacao) -> Bool {
             Error(e) -> {
               case e_erro_sessao(e), e_erro_definitivo(e) {
                 True, _ -> {
-                  let _ =
-                    state.transacoes.atualizar_erro(
-                      id,
-                      erro.descricao(e),
-                      tx.tentativas,
-                    )
+                  state.transacoes.atualizar_erro(
+                    id,
+                    erro.descricao(e),
+                    tx.tentativas,
+                  )
+                  |> sistema.registrar_falha(
+                    "FilaOffline: falha ao atualizar erro de sessão da transação "
+                    <> int.to_string(id),
+                  )
                   logging.log(
                     logging.Info,
                     "FilaOffline: transação "
@@ -291,13 +306,20 @@ fn reenviar_transacao(state: Estado, tx: t.Transacao) -> Bool {
                   )
                 }
                 _, True -> {
-                  let _ =
-                    state.transacoes.atualizar_erro(
-                      id,
-                      erro.descricao(e) <> " (descarte definitivo)",
-                      tx.tentativas + 1,
-                    )
-                  let _ = state.transacoes.atualizar_status(id, t.Descartada)
+                  state.transacoes.atualizar_erro(
+                    id,
+                    erro.descricao(e) <> " (descarte definitivo)",
+                    tx.tentativas + 1,
+                  )
+                  |> sistema.registrar_falha(
+                    "FilaOffline: falha ao registrar erro definitivo da transação "
+                    <> int.to_string(id),
+                  )
+                  state.transacoes.atualizar_status(id, t.Descartada)
+                  |> sistema.registrar_falha(
+                    "FilaOffline: falha ao marcar descarte definitivo da transação "
+                    <> int.to_string(id),
+                  )
                   logging.log(
                     logging.Warning,
                     "FilaOffline: transação "
@@ -307,12 +329,15 @@ fn reenviar_transacao(state: Estado, tx: t.Transacao) -> Bool {
                   )
                 }
                 _, False -> {
-                  let _ =
-                    state.transacoes.atualizar_erro(
-                      id,
-                      erro.descricao(e),
-                      tx.tentativas + 1,
-                    )
+                  state.transacoes.atualizar_erro(
+                    id,
+                    erro.descricao(e),
+                    tx.tentativas + 1,
+                  )
+                  |> sistema.registrar_falha(
+                    "FilaOffline: falha ao registrar erro transitório da transação "
+                    <> int.to_string(id),
+                  )
                   logging.log(
                     logging.Warning,
                     "FilaOffline: falha ao enviar transação "
@@ -333,7 +358,11 @@ fn reenviar_transacao(state: Estado, tx: t.Transacao) -> Bool {
               <> int.to_string(id)
               <> " atingiu máximo de tentativas",
           )
-          let _ = state.transacoes.atualizar_status(id, t.Descartada)
+          state.transacoes.atualizar_status(id, t.Descartada)
+          |> sistema.registrar_falha(
+            "FilaOffline: falha ao descartar transação por máximo de tentativas "
+            <> int.to_string(id),
+          )
           False
         }
       }

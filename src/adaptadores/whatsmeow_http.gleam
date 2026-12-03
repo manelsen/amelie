@@ -1,11 +1,13 @@
 // Adaptador HTTP para o bridge Whatsmeow (Go).
 // Implementa MensageiroPorta e PontePorta chamando o microserviço local.
 
+import adaptadores/cliente_http
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
 import gleam/dynamic/decode
 import gleam/http
 import gleam/http/request.{type Request}
+import gleam/http/response.{type Response}
 import gleam/httpc
 import gleam/int
 import gleam/json
@@ -38,8 +40,15 @@ pub fn criar(conexao: Conexao) -> MensageiroPorta {
 }
 
 pub fn criar_ponte(conexao: Conexao) -> PontePorta {
+  criar_ponte_com_timeout(conexao, cliente_http.timeout_saude_ms)
+}
+
+pub fn criar_ponte_com_timeout(
+  conexao: Conexao,
+  timeout_saude_ms: Int,
+) -> PontePorta {
   PontePorta(
-    checar_status: fn() { checar_status(conexao) },
+    checar_status: fn() { checar_status_com_timeout(conexao, timeout_saude_ms) },
     pedir_codigo_pareamento: fn(telefone) {
       pedir_codigo_pareamento(conexao, telefone)
     },
@@ -95,44 +104,53 @@ fn reagir(
       #("emoji", json.string(emoji)),
     ])
     |> json.to_string
-  use req <- result.try(
-    request.to(conexao.url <> "/react")
-    |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),
-  )
-  let req =
-    req
-    |> request.set_method(http.Post)
-    |> request.set_header("content-type", "application/json")
-    |> request.set_body(body)
-  use resp <- result.try(
-    httpc.send(autenticar(req, conexao))
-    |> result.map_error(fn(error) {
-      erro.ErroComunicacao(descrever_erro_transporte(error))
-    }),
-  )
+  use resp <- result.try(post_autenticado_erro(
+    conexao,
+    "/react",
+    body,
+    cliente_http.timeout_curto_ms,
+  ))
   interpretar_resposta(resp.status, resp.body)
 }
 
 fn post(conexao: Conexao, body: String) -> Result(Nil, Erro) {
-  use req <- result.try(
-    request.to(conexao.url <> "/send")
-    |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),
-  )
-
-  let req =
-    req
-    |> request.set_method(http.Post)
-    |> request.set_header("content-type", "application/json")
-    |> request.set_body(body)
-
-  use resp <- result.try(
-    httpc.send(autenticar(req, conexao))
-    |> result.map_error(fn(error) {
-      erro.ErroComunicacao(descrever_erro_transporte(error))
-    }),
-  )
-
+  use resp <- result.try(post_autenticado_erro(
+    conexao,
+    "/send",
+    body,
+    cliente_http.timeout_envio_ms,
+  ))
   interpretar_resposta(resp.status, resp.body)
+}
+
+fn post_autenticado(
+  conexao: Conexao,
+  rota: String,
+  body: String,
+  timeout_ms: Int,
+) -> Result(Response(String), cliente_http.ErroHttp) {
+  cliente_http.post_json(
+    conexao.url <> rota,
+    [#(ponte_porta.cabecalho_token, conexao.token)],
+    body,
+    timeout_ms,
+  )
+}
+
+fn post_autenticado_erro(
+  conexao: Conexao,
+  rota: String,
+  body: String,
+  timeout_ms: Int,
+) -> Result(Response(String), Erro) {
+  post_autenticado(conexao, rota, body, timeout_ms)
+  |> result.map_error(fn(e) {
+    case e {
+      cliente_http.UrlInvalida -> erro.ErroComunicacao("URL do bridge inválida")
+      cliente_http.Transporte(err) ->
+        erro.ErroComunicacao(descrever_erro_transporte(err))
+    }
+  })
 }
 
 fn interpretar_resposta(status: Int, body: String) -> Result(Nil, Erro) {
@@ -183,13 +201,20 @@ fn descrever_erro_conexao(error: httpc.ConnectError) -> String {
 }
 
 pub fn checar_status(conexao: Conexao) -> Result(StatusPonte, Erro) {
+  checar_status_com_timeout(conexao, cliente_http.timeout_saude_ms)
+}
+
+pub fn checar_status_com_timeout(
+  conexao: Conexao,
+  timeout_ms: Int,
+) -> Result(StatusPonte, Erro) {
   use req <- result.try(
     request.to(conexao.url <> "/health")
     |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),
   )
   let req = req |> request.set_method(http.Get)
   use resp <- result.try(
-    httpc.send(autenticar(req, conexao))
+    cliente_http.enviar(autenticar(req, conexao), timeout_ms)
     |> result.map_error(fn(err) {
       erro.ErroComunicacao(descrever_erro_transporte(err))
     }),
@@ -218,17 +243,16 @@ pub fn pedir_codigo_pareamento(
   let body =
     json.object([#("phone", json.string(phone))])
     |> json.to_string
-  use base_req <- result.try(
-    request.to(conexao.url <> "/pair-phone")
-    |> result.replace_error("URL do bridge inválida"),
-  )
-  let req =
-    base_req
-    |> request.set_method(http.Post)
-    |> request.set_header("content-type", "application/json")
-    |> request.set_body(body)
-  case httpc.send(autenticar(req, conexao)) {
-    Error(err) -> Error(descrever_erro_transporte(err))
+  case
+    post_autenticado(
+      conexao,
+      "/pair-phone",
+      body,
+      cliente_http.timeout_envio_ms,
+    )
+  {
+    Error(cliente_http.UrlInvalida) -> Error("URL do bridge inválida")
+    Error(cliente_http.Transporte(err)) -> Error(descrever_erro_transporte(err))
     Ok(resp) -> {
       let decoder_sucesso = decode.at(["code"], decode.string)
       let decoder_erro = decode.at(["error"], decode.string)
@@ -255,17 +279,16 @@ pub fn resetar_sessao(conexao: Conexao, phone: String) -> Result(Nil, String) {
       json.object([#("phone", json.string(p))])
       |> json.to_string
   }
-  use base_req <- result.try(
-    request.to(conexao.url <> "/reset-session")
-    |> result.replace_error("URL do bridge inválida"),
-  )
-  let req =
-    base_req
-    |> request.set_method(http.Post)
-    |> request.set_header("content-type", "application/json")
-    |> request.set_body(body)
-  case httpc.send(autenticar(req, conexao)) {
-    Error(err) -> Error(descrever_erro_transporte(err))
+  case
+    post_autenticado(
+      conexao,
+      "/reset-session",
+      body,
+      cliente_http.timeout_envio_ms,
+    )
+  {
+    Error(cliente_http.UrlInvalida) -> Error("URL do bridge inválida")
+    Error(cliente_http.Transporte(err)) -> Error(descrever_erro_transporte(err))
     Ok(resp) -> {
       case resp.status {
         200 -> Ok(Nil)
@@ -281,24 +304,13 @@ pub fn resetar_sessao(conexao: Conexao, phone: String) -> Result(Nil, String) {
 
 /// O bridge resolve e fixa o IP público de cada conexão e redirecionamento.
 pub fn buscar_pagina(conexao: Conexao, url: String) -> Result(String, Erro) {
-  use req <- result.try(
-    request.to(conexao.url <> "/fetch")
-    |> result.map_error(fn(_) { erro.ErroComunicacao("URL do bridge inválida") }),
-  )
-  let req =
-    req
-    |> request.set_method(http.Post)
-    |> request.set_header("content-type", "application/json")
-    |> request.set_body(
-      json.object([#("url", json.string(url))]) |> json.to_string,
-    )
-    |> autenticar(conexao)
-  use resp <- result.try(
-    httpc.send(req)
-    |> result.map_error(fn(err) {
-      erro.ErroComunicacao(descrever_erro_transporte(err))
-    }),
-  )
+  let body = json.object([#("url", json.string(url))]) |> json.to_string
+  use resp <- result.try(post_autenticado_erro(
+    conexao,
+    "/fetch",
+    body,
+    cliente_http.timeout_envio_ms,
+  ))
   case resp.status {
     200 -> Ok(resp.body)
     _ ->

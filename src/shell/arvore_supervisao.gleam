@@ -3,6 +3,7 @@
 // Garante auto-recuperação transparente (let it crash) com estratégia OneForOne
 // e subjects nomeados (named_subject) para comunicação estável entre reinícios.
 
+import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
 import gleam/erlang/process.{type Subject}
 import gleam/option.{type Option, None}
@@ -11,6 +12,7 @@ import gleam/otp/static_supervisor
 import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/ponte_porta.{type PontePorta}
 import portas/transacao_porta.{type TransacaoPorta}
+import portas/video_contexto_porta.{type VideoContextoPorta, VideoContextoPorta}
 import shell/anti_spam
 import shell/avisos_ia
 import shell/cache_ia
@@ -18,7 +20,7 @@ import shell/disjuntor
 import shell/fila_atrasadas
 import shell/fila_midia
 import shell/fila_offline
-import shell/manutencao
+import shell/manutencao.{DependenciasManutencao}
 import shell/metricas
 
 pub type ProcessosSupervisionados {
@@ -69,6 +71,37 @@ pub fn iniciar_completo(
   transacoes: TransacaoPorta,
   mensageiro: MensageiroPorta,
   ponte: PontePorta,
+  intervalo_manutencao_ms: Int,
+  admin_chat_id: Option(IdChat),
+) -> Result(
+  #(static_supervisor.Supervisor, ProcessosSupervisionados),
+  actor.StartError,
+) {
+  let vc_noop =
+    VideoContextoPorta(
+      obter: fn(_) { Ok(None) },
+      salvar: fn(_) { Ok(Nil) },
+      decrementar_perguntas: fn(_) { Ok(0) },
+      remover: fn(_) { Ok(None) },
+      limpar_expirados: fn(_) { Ok([]) },
+    )
+  iniciar_com_manutencao(
+    transacoes,
+    mensageiro,
+    ponte,
+    vc_noop,
+    fn(_) { Ok(Nil) },
+    intervalo_manutencao_ms,
+    admin_chat_id,
+  )
+}
+
+pub fn iniciar_com_manutencao(
+  transacoes: TransacaoPorta,
+  mensageiro: MensageiroPorta,
+  ponte: PontePorta,
+  video_contexto: VideoContextoPorta,
+  deletar_arquivo_remoto: fn(String) -> Result(Nil, Erro),
   intervalo_manutencao_ms: Int,
   admin_chat_id: Option(IdChat),
 ) -> Result(
@@ -137,8 +170,12 @@ pub fn iniciar_completo(
       name_fila_offline,
     ))
     |> static_supervisor.add(fila_atrasadas.supervisionado(name_fila_atrasadas))
-    |> static_supervisor.add(manutencao.supervisionado(
-      transacoes,
+    |> static_supervisor.add(manutencao.supervisionado_completo(
+      DependenciasManutencao(
+        transacoes: transacoes,
+        video_contexto: video_contexto,
+        deletar_arquivo_remoto: deletar_arquivo_remoto,
+      ),
       intervalo_manutencao_ms,
       name_manutencao,
     ))

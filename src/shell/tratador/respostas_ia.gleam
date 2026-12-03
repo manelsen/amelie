@@ -25,7 +25,7 @@ import shell/tratador/base.{
 }
 
 /// Depois disso, perguntas sobre o último vídeo não usam mais o arquivo dele.
-const validade_contexto_video_s = 1800
+const validade_contexto_video_s = video_contexto.validade_segundos
 
 pub fn gerar_e_enviar(
   para: IdChat,

@@ -194,18 +194,28 @@ fn marcar_falha(
               <> " aguardando a sessão do WhatsApp: "
               <> erro.descricao(e),
           )
-          let _ =
-            transacoes.atualizar_erro(id, erro.descricao(e), tx.tentativas)
+          transacoes.atualizar_erro(id, erro.descricao(e), tx.tentativas)
+          |> sistema.registrar_falha(
+            "EntregaAuditada: falha ao registrar erro de sessão da transação "
+            <> int.to_string(id),
+          )
           FicaNaFila
         }
         _, True -> {
-          let _ =
-            transacoes.atualizar_erro(
-              id,
-              erro.descricao(e) <> " (descarte definitivo)",
-              tx.tentativas + 1,
-            )
-          let _ = transacoes.atualizar_status(id, transacao.Descartada)
+          transacoes.atualizar_erro(
+            id,
+            erro.descricao(e) <> " (descarte definitivo)",
+            tx.tentativas + 1,
+          )
+          |> sistema.registrar_falha(
+            "EntregaAuditada: falha ao registrar erro definitivo da transação "
+            <> int.to_string(id),
+          )
+          transacoes.atualizar_status(id, transacao.Descartada)
+          |> sistema.registrar_falha(
+            "EntregaAuditada: falha ao descartar transação "
+            <> int.to_string(id),
+          )
           logging.log(
             logging.Warning,
             "EntregaAuditada: transação "
@@ -218,8 +228,11 @@ fn marcar_falha(
         _, False -> {
           // Mesmo que atualizar_erro falhe, a linha continua pendente e a
           // fila offline a encontra.
-          let _ =
-            transacoes.atualizar_erro(id, erro.descricao(e), tx.tentativas + 1)
+          transacoes.atualizar_erro(id, erro.descricao(e), tx.tentativas + 1)
+          |> sistema.registrar_falha(
+            "EntregaAuditada: falha ao registrar erro da transação "
+            <> int.to_string(id),
+          )
           FicaNaFila
         }
       }

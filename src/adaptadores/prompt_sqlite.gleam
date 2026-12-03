@@ -1,10 +1,10 @@
 // Adaptador SQLite para prompts nomeados por chat.
 
+import adaptadores/sqlite_aux.{type Conexoes}
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
 import gleam/dynamic/decode
-import gleam/option.{type Option, None, Some}
-import gleam/result
+import gleam/option.{type Option}
 import portas/prompt_porta.{type PromptPorta, PromptPorta}
 import sqlight
 
@@ -17,12 +17,18 @@ const schema =
 )"
 
 pub fn criar(conn: sqlight.Connection) -> PromptPorta {
-  let _ = sqlight.exec(schema, conn)
+  criar_par(sqlite_aux.uma(conn))
+}
+
+pub fn criar_par(conns: Conexoes) -> PromptPorta {
+  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "prompt", schema)
   PromptPorta(
-    definir: fn(chat_id, nome, texto) { definir(conn, chat_id, nome, texto) },
-    obter: fn(chat_id, nome) { obter(conn, chat_id, nome) },
-    listar: fn(chat_id) { listar(conn, chat_id) },
-    excluir: fn(chat_id, nome) { excluir(conn, chat_id, nome) },
+    definir: fn(chat_id, nome, texto) {
+      definir(conns.escrita, chat_id, nome, texto)
+    },
+    obter: fn(chat_id, nome) { obter(conns.leitura, chat_id, nome) },
+    listar: fn(chat_id) { listar(conns.leitura, chat_id) },
+    excluir: fn(chat_id, nome) { excluir(conns.escrita, chat_id, nome) },
   )
 }
 
@@ -32,19 +38,16 @@ fn definir(
   nome: String,
   texto: String,
 ) -> Result(Nil, Erro) {
-  sqlight.query(
+  sqlite_aux.executar(
+    conn,
     "INSERT INTO prompts (chat_id, nome, texto) VALUES (?, ?, ?)
      ON CONFLICT(chat_id, nome) DO UPDATE SET texto = excluded.texto",
-    on: conn,
-    with: [
+    [
       sqlight.text(id_chat.para_texto(chat_id)),
       sqlight.text(nome),
       sqlight.text(texto),
     ],
-    expecting: decode.dynamic,
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 fn obter(
@@ -52,31 +55,24 @@ fn obter(
   chat_id: IdChat,
   nome: String,
 ) -> Result(Option(String), Erro) {
-  case
-    sqlight.query(
-      "SELECT texto FROM prompts WHERE chat_id = ? AND nome = ?",
-      on: conn,
-      with: [sqlight.text(id_chat.para_texto(chat_id)), sqlight.text(nome)],
-      expecting: decode.at([0], decode.string),
-    )
-  {
-    Ok([texto, ..]) -> Ok(Some(texto))
-    Ok([]) -> Ok(None)
-    Error(e) -> Error(erro.ErroBancoDados(e.message))
-  }
+  sqlite_aux.consultar_primeiro(
+    conn,
+    "SELECT texto FROM prompts WHERE chat_id = ? AND nome = ?",
+    [sqlight.text(id_chat.para_texto(chat_id)), sqlight.text(nome)],
+    decode.at([0], decode.string),
+  )
 }
 
 fn listar(
   conn: sqlight.Connection,
   chat_id: IdChat,
 ) -> Result(List(String), Erro) {
-  sqlight.query(
+  sqlite_aux.consultar(
+    conn,
     "SELECT nome FROM prompts WHERE chat_id = ? ORDER BY nome",
-    on: conn,
-    with: [sqlight.text(id_chat.para_texto(chat_id))],
-    expecting: decode.at([0], decode.string),
+    [sqlight.text(id_chat.para_texto(chat_id))],
+    decode.at([0], decode.string),
   )
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 fn excluir(
@@ -84,12 +80,9 @@ fn excluir(
   chat_id: IdChat,
   nome: String,
 ) -> Result(Nil, Erro) {
-  sqlight.query(
+  sqlite_aux.executar(
+    conn,
     "DELETE FROM prompts WHERE chat_id = ? AND nome = ?",
-    on: conn,
-    with: [sqlight.text(id_chat.para_texto(chat_id)), sqlight.text(nome)],
-    expecting: decode.dynamic,
+    [sqlight.text(id_chat.para_texto(chat_id)), sqlight.text(nome)],
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }

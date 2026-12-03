@@ -1,6 +1,7 @@
 // Adaptador HTTP para a Telegram Bot API.
 // Implementa MensageiroPorta e TelegramPorta chamando api.telegram.org.
 
+import adaptadores/cliente_http
 import adaptadores/telegram_webhook
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
@@ -10,7 +11,6 @@ import gleam/erlang/process
 import gleam/http
 import gleam/http/request
 import gleam/http/response
-import gleam/httpc
 import gleam/int
 import gleam/json
 import gleam/list
@@ -96,7 +96,12 @@ fn obter_updates_base(
   case request.to(url) {
     Error(_) -> FalhaPolling(aviso: None, esperar_ms: 2000)
     Ok(req) ->
-      case httpc.send(request.set_method(req, http.Get)) {
+      case
+        cliente_http.enviar(
+          request.set_method(req, http.Get),
+          cliente_http.timeout_polling_telegram_ms,
+        )
+      {
         Ok(resp) if resp.status == 200 ->
           case telegram_webhook.extrair_updates(resp.body) {
             Ok(eventos) -> NovosUpdates(eventos)
@@ -158,7 +163,7 @@ fn baixar_arquivo_base(
   )
   let req = request.set_body(req, <<>>)
   use resp <- result.try(
-    httpc.send_bits(req)
+    cliente_http.enviar_bits(req, cliente_http.timeout_envio_ms)
     |> result.map_error(fn(_) {
       erro.ErroComunicacao("falha ao baixar arquivo do Telegram")
     }),
@@ -216,7 +221,13 @@ fn enviar_acao_chat_base(
       #("action", json.string(action)),
     ])
     |> json.to_string
-  post_base(base, bot_token, "/sendChatAction", body)
+  post_base(
+    base,
+    bot_token,
+    "/sendChatAction",
+    body,
+    cliente_http.timeout_curto_ms,
+  )
 }
 
 pub fn enviar_mensagem(
@@ -372,12 +383,7 @@ fn enviar_texto_base(
   parte: String,
   campos: fn(String) -> List(#(String, json.Json)),
 ) -> Result(Nil, Erro) {
-  use resp <- result.try(enviar_post_base(
-    base,
-    bot_token,
-    "/sendMessage",
-    corpo_mensagem(campos(para_html(parte)), True),
-  ))
+  use resp <- result.try(enviar_post_mensagem(base, bot_token, parte, campos))
   case resp.status {
     400 -> {
       logging.log(
@@ -389,10 +395,26 @@ fn enviar_texto_base(
         bot_token,
         "/sendMessage",
         corpo_mensagem(campos(parte), False),
+        cliente_http.timeout_envio_ms,
       )
     }
     _ -> checar_resposta("/sendMessage", resp)
   }
+}
+
+fn enviar_post_mensagem(
+  base: String,
+  bot_token: String,
+  parte: String,
+  campos: fn(String) -> List(#(String, json.Json)),
+) -> Result(response.Response(String), Erro) {
+  enviar_post_base(
+    base,
+    bot_token,
+    "/sendMessage",
+    corpo_mensagem(campos(para_html(parte)), True),
+    cliente_http.timeout_envio_ms,
+  )
 }
 
 /// Prepara o texto da IA para `parse_mode` HTML do Telegram. Converte
@@ -665,7 +687,14 @@ fn reagir_base(
     ])
     |> json.to_string
   // Envia reação para a Bot API do Telegram
-  let res = post_base(base, bot_token, "/setMessageReaction", body)
+  let res =
+    post_base(
+      base,
+      bot_token,
+      "/setMessageReaction",
+      body,
+      cliente_http.timeout_curto_ms,
+    )
   case res {
     Ok(_) -> {
       logging.log(
@@ -704,26 +733,13 @@ fn obter_caminho_arquivo_base(
   let body =
     json.object([#("file_id", json.string(file_id))])
     |> json.to_string
-  let url = base <> "/bot" <> bot_token <> "/getFile"
-  use req <- result.try(
-    request.to(url)
-    |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),
-  )
-  let req =
-    req
-    |> request.set_method(http.Post)
-    |> request.set_header("content-type", "application/json")
-    |> request.set_body(body)
-  use resp <- result.try(
-    httpc.send(req)
-    |> result.map_error(fn(e) {
-      logging.log(
-        logging.Warning,
-        "Telegram getFile httpc.send falhou: " <> string.inspect(e),
-      )
-      erro.ErroComunicacao("falha ao contatar Telegram (getFile)")
-    }),
-  )
+  use resp <- result.try(enviar_post_base(
+    base,
+    bot_token,
+    "/getFile",
+    body,
+    cliente_http.timeout_envio_ms,
+  ))
   case resp.status {
     200 -> {
       let decoder = decode.at(["result", "file_path"], decode.string)
@@ -752,8 +768,15 @@ fn post_base(
   bot_token: String,
   method: String,
   body: String,
+  timeout_ms: Int,
 ) -> Result(Nil, Erro) {
-  use resp <- result.try(enviar_post_base(base, bot_token, method, body))
+  use resp <- result.try(enviar_post_base(
+    base,
+    bot_token,
+    method,
+    body,
+    timeout_ms,
+  ))
   checar_resposta(method, resp)
 }
 
@@ -762,23 +785,24 @@ fn enviar_post_base(
   bot_token: String,
   method: String,
   body: String,
+  timeout_ms: Int,
 ) -> Result(response.Response(String), Erro) {
   let url = base <> "/bot" <> bot_token <> method
-  use req <- result.try(
-    request.to(url)
-    |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),
-  )
-  req
-  |> request.set_method(http.Post)
-  |> request.set_header("content-type", "application/json")
-  |> request.set_body(body)
-  |> httpc.send
+  cliente_http.post_json(url, [], body, timeout_ms)
   |> result.map_error(fn(e) {
-    logging.log(
-      logging.Warning,
-      "Telegram post " <> method <> " httpc.send falhou: " <> string.inspect(e),
-    )
-    erro.ErroComunicacao("falha ao contatar Telegram")
+    case e {
+      cliente_http.UrlInvalida -> erro.ErroComunicacao("url inválida")
+      cliente_http.Transporte(err) -> {
+        logging.log(
+          logging.Warning,
+          "Telegram post "
+            <> method
+            <> " httpc.send falhou: "
+            <> string.inspect(err),
+        )
+        erro.ErroComunicacao("falha ao contatar Telegram")
+      }
+    }
   })
 }
 

@@ -1,22 +1,35 @@
 // Actor de manutenção periódica como OTP Actor supervisionado.
-// Executa tarefas de limpeza de arquivos órfãos e manutenção do banco de dados.
+// Executa tarefas de limpeza de arquivos órfãos, contextos de vídeo expirados
+// e manutenção do banco de dados.
 
-import dominio/erro
+import dominio/erro.{type Erro}
+import dominio/video_contexto
 import gleam/erlang/process.{type Subject}
 import gleam/erlang/reference.{type Reference}
 import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision
 import logging
 import portas/transacao_porta.{type TransacaoPorta}
+import portas/video_contexto_porta.{type VideoContextoPorta, VideoContextoPorta}
 import shell/arquivos_temporarios
+import shell/sistema
 
 // 1 hora em ms
 pub const intervalo_padrao_ms = 3_600_000
 
 // Idade máxima para mídias temporárias em segundos (1 hora)
 const max_idade_midia_segundos = 3600
+
+pub type DependenciasManutencao {
+  DependenciasManutencao(
+    transacoes: TransacaoPorta,
+    video_contexto: VideoContextoPorta,
+    deletar_arquivo_remoto: fn(String) -> Result(Nil, Erro),
+  )
+}
 
 pub type MensagemManutencao {
   /// Disparo periódico. `marca` identifica o timer: o ator só aceita o Tick
@@ -30,15 +43,39 @@ pub type MensagemManutencao {
 
 pub type EstadoManutencao {
   EstadoManutencao(
-    transacoes: TransacaoPorta,
+    deps: DependenciasManutencao,
     intervalo_ms: Int,
     nome_proprio: process.Name(MensagemManutencao),
     tick_esperado: Reference,
   )
 }
 
+fn deps_apenas_transacoes(
+  transacoes: TransacaoPorta,
+) -> DependenciasManutencao {
+  DependenciasManutencao(
+    transacoes: transacoes,
+    video_contexto: VideoContextoPorta(
+      obter: fn(_) { Ok(None) },
+      salvar: fn(_) { Ok(Nil) },
+      decrementar_perguntas: fn(_) { Ok(0) },
+      remover: fn(_) { Ok(None) },
+      limpar_expirados: fn(_) { Ok([]) },
+    ),
+    deletar_arquivo_remoto: fn(_) { Ok(Nil) },
+  )
+}
+
 pub fn iniciar_actor(
   transacoes: TransacaoPorta,
+  intervalo_ms: Int,
+  name: Option(process.Name(MensagemManutencao)),
+) -> Result(actor.Started(Subject(MensagemManutencao)), actor.StartError) {
+  iniciar_actor_completo(deps_apenas_transacoes(transacoes), intervalo_ms, name)
+}
+
+pub fn iniciar_actor_completo(
+  deps: DependenciasManutencao,
   intervalo_ms: Int,
   name: Option(process.Name(MensagemManutencao)),
 ) -> Result(actor.Started(Subject(MensagemManutencao)), actor.StartError) {
@@ -50,7 +87,7 @@ pub fn iniciar_actor(
   let marca = reference.new()
   let builder =
     actor.new(EstadoManutencao(
-      transacoes: transacoes,
+      deps: deps,
       intervalo_ms: intervalo_ms,
       nome_proprio: name_val,
       tick_esperado: marca,
@@ -73,8 +110,20 @@ pub fn supervisionado(
   intervalo_ms: Int,
   name: process.Name(MensagemManutencao),
 ) -> supervision.ChildSpecification(Subject(MensagemManutencao)) {
+  supervisionado_completo(
+    deps_apenas_transacoes(transacoes),
+    intervalo_ms,
+    name,
+  )
+}
+
+pub fn supervisionado_completo(
+  deps: DependenciasManutencao,
+  intervalo_ms: Int,
+  name: process.Name(MensagemManutencao),
+) -> supervision.ChildSpecification(Subject(MensagemManutencao)) {
   supervision.worker(fn() {
-    iniciar_actor(transacoes, intervalo_ms, Some(name))
+    iniciar_actor_completo(deps, intervalo_ms, Some(name))
   })
 }
 
@@ -84,7 +133,7 @@ fn tratar(
 ) -> actor.Next(EstadoManutencao, MensagemManutencao) {
   case msg {
     Tick(marca) if marca == estado.tick_esperado -> {
-      executar(estado.transacoes)
+      executar_completo(estado.deps)
       let proxima = reference.new()
       let subj = process.named_subject(estado.nome_proprio)
       process.send_after(subj, estado.intervalo_ms, Tick(proxima))
@@ -96,7 +145,7 @@ fn tratar(
       actor.continue(estado)
     }
     ExecutarManutencao(resposta) -> {
-      executar(estado.transacoes)
+      executar_completo(estado.deps)
       process.send(resposta, Nil)
       actor.continue(estado)
     }
@@ -123,8 +172,14 @@ pub fn agendar_padrao(transacoes: TransacaoPorta) -> Nil {
   agendar(transacoes, intervalo_padrao_ms)
 }
 
-/// Executa ciclo completo de manutenção: varredura de mídias órfãs e limpeza de banco.
+/// Executa ciclo de manutenção apenas de mídias temporárias e transações.
 pub fn executar(transacoes: TransacaoPorta) -> Nil {
+  executar_completo(deps_apenas_transacoes(transacoes))
+}
+
+/// Executa ciclo completo de manutenção: mídias órfãs, contextos de vídeo
+/// expirados (incluindo deleção remota no provedor) e limpeza de banco.
+pub fn executar_completo(deps: DependenciasManutencao) -> Nil {
   logging.log(logging.Info, "Manutenção: varrendo mídias temporárias órfãs")
   case arquivos_temporarios.limpar_antigos(max_idade_midia_segundos) {
     Ok(qtd) ->
@@ -141,11 +196,35 @@ pub fn executar(transacoes: TransacaoPorta) -> Nil {
       )
   }
 
+  let corte = sistema.agora_s() - video_contexto.validade_segundos
+  case deps.video_contexto.limpar_expirados(corte) {
+    Ok(uris) -> {
+      list.each(uris, fn(uri) {
+        deps.deletar_arquivo_remoto(uri)
+        |> sistema.registrar_falha(
+          "Manutenção: falha ao apagar vídeo expirado no provedor",
+        )
+      })
+      logging.log(
+        logging.Info,
+        "Manutenção: limpeza de contextos de vídeo concluída ("
+          <> int.to_string(list.length(uris))
+          <> " removidos)",
+      )
+    }
+    Error(e) ->
+      logging.log(
+        logging.Warning,
+        "Manutenção: falha ao limpar contextos de vídeo expirados: "
+          <> erro.descricao(e),
+      )
+  }
+
   logging.log(
     logging.Info,
     "Manutenção: limpando transações antigas e otimizando banco",
   )
-  case transacoes.limpar_antigas() {
+  case deps.transacoes.limpar_antigas() {
     Ok(_) ->
       logging.log(
         logging.Info,
