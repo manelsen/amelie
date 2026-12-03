@@ -1,3 +1,4 @@
+import core/metricas_resumo
 import dominio/acao.{MidiaAudio}
 import gleam/erlang/process
 import gleam/option.{None}
@@ -7,22 +8,22 @@ import shell/metricas
 pub fn registrar_sem_ator_no_nome_nao_derruba_quem_conta_test() {
   // Nome sem dono, como durante o reinício do ator: antes, panic.
   let metricas = process.named_subject(process.new_name("metricas_ausente"))
-  metricas.registrar(metricas, metricas.MidiaPorTipo(MidiaAudio))
+  metricas.registrar(metricas, metricas_resumo.MidiaPorTipo(MidiaAudio))
   |> should.equal(Nil)
 }
 
 pub fn registrar_com_ator_vivo_conta_test() {
   let assert Ok(iniciado) = metricas.iniciar_actor(None)
-  metricas.registrar(iniciado.data, metricas.MidiaPorTipo(MidiaAudio))
+  metricas.registrar(iniciado.data, metricas_resumo.MidiaPorTipo(MidiaAudio))
   metricas.consultar(iniciado.data).audios |> should.equal(1)
 }
 
 pub fn calcular_resumo_identifica_pico_e_vale_test() {
   let resumo =
     metricas.calcular_resumo([
-      metricas.Amostra(mem_mb: 30, disco_mb: 100),
-      metricas.Amostra(mem_mb: 60, disco_mb: 80),
-      metricas.Amostra(mem_mb: 40, disco_mb: 120),
+      metricas_resumo.Amostra(mem_mb: 30, disco_mb: 100),
+      metricas_resumo.Amostra(mem_mb: 60, disco_mb: 80),
+      metricas_resumo.Amostra(mem_mb: 40, disco_mb: 120),
     ])
 
   resumo.amostras |> should.equal(3)

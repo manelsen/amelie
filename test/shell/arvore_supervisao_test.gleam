@@ -1,3 +1,4 @@
+import core/metricas_resumo
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
@@ -35,7 +36,7 @@ pub fn arvore_supervisao_inicializacao_test() {
   |> should.equal(Some("valor_teste"))
 
   // 3. Métricas acumulam
-  metricas.registrar(procs.metricas, metricas.MensagensProcessadas)
+  metricas.registrar(procs.metricas, metricas_resumo.MensagensProcessadas)
   let estado_metricas = metricas.consultar(procs.metricas)
   estado_metricas.mensagens |> should.equal(1)
 
@@ -55,7 +56,7 @@ pub fn arvore_supervisao_recuperacao_apos_crash_test() {
     )
 
   // Registra métrica inicial
-  metricas.registrar(procs.metricas, metricas.MensagensProcessadas)
+  metricas.registrar(procs.metricas, metricas_resumo.MensagensProcessadas)
   { metricas.consultar(procs.metricas) }.mensagens |> should.equal(1)
 
   // Obtém o PID do processo atual
@@ -71,7 +72,7 @@ pub fn arvore_supervisao_recuperacao_apos_crash_test() {
   { pid_antigo == pid_novo } |> should.be_false
 
   // O subject nomeado continua funcionando normalmente!
-  metricas.registrar(procs.metricas, metricas.MensagensProcessadas)
+  metricas.registrar(procs.metricas, metricas_resumo.MensagensProcessadas)
   { metricas.consultar(procs.metricas) }.mensagens |> should.equal(1)
 }
 
@@ -138,7 +139,7 @@ pub fn concorrencia_com_quedas_dos_atores_nao_gera_panic_test() {
         disjuntor.registrar_sucesso(procs.cb_gemini)
         cache_ia.guardar(procs.cache_gemini, "k", "v")
         let _ = cache_ia.obter(procs.cache_gemini, "k")
-        metricas.registrar(procs.metricas, metricas.MensagensProcessadas)
+        metricas.registrar(procs.metricas, metricas_resumo.MensagensProcessadas)
         let _ = metricas.consultar(procs.metricas)
         fila_atrasadas.enfileirar(procs.fila_atrasadas, fn() { Nil })
         process.sleep(1)

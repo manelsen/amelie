@@ -1,6 +1,6 @@
-// Acesso ao sistema: relógio, variáveis de ambiente, processos avulsos e
-// registro de falhas acessórias. Único ponto do shell que declara essas FFIs;
-// os demais módulos importam daqui.
+// Acesso ao sistema: relógio, variáveis de ambiente, processos avulsos,
+// métricas BEAM e FFIs isoladas do shell. Único ponto do shell que declara
+// essas FFIs; os demais módulos importam daqui.
 
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
@@ -13,6 +13,9 @@ import logging
 /// URL da ponte whatsmeow quando WHATSMEOW_URL não está definida.
 pub const url_ponte_padrao = "http://localhost:8080"
 
+@external(erlang, "amelie_ffi", "ensure_applications_started")
+pub fn garantir_aplicacoes_iniciadas() -> Nil
+
 @external(erlang, "amelie_ffi", "now_ms")
 pub fn agora_ms() -> Int
 
@@ -20,6 +23,9 @@ pub fn agora_s() -> Int {
   agora_ms() / 1000
 }
 
+// `dot_env_ffi:get_env` usa `list_to_binary` sobre a lista retornada por
+// `os:getenv/1`, o que falha com `badarg` para codepoints UTF-8 > 255.
+// Mantemos `amelie_ffi:get_env` para decodificar Unicode corretamente.
 @external(erlang, "amelie_ffi", "get_env")
 pub fn ler_env(nome: String) -> Result(String, Nil)
 
@@ -39,6 +45,18 @@ pub fn admin_chat_id() -> Option(IdChat) {
 pub fn url_ponte() -> String {
   ler_env_ou("WHATSMEOW_URL", url_ponte_padrao)
 }
+
+@external(erlang, "amelie_ffi", "memoria_total_mb")
+pub fn memoria_total_mb() -> Int
+
+@external(erlang, "amelie_ffi", "memoria_processos_mb")
+pub fn memoria_processos_mb() -> Int
+
+@external(erlang, "amelie_ffi", "contagem_processos")
+pub fn contagem_processos() -> Int
+
+@external(erlang, "amelie_ffi", "video_tem_audio")
+pub fn video_tem_audio(caminho: String) -> Bool
 
 /// Semáforo isolado por instância para controle de concorrência/vagas.
 pub type Vagas

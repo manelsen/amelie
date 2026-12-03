@@ -22,6 +22,7 @@ import gleam/erlang/process
 import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -47,12 +48,31 @@ import simplifile
 import dot_env
 import logging
 
-// ---------------------------------------------------------------------------
-// FFI — variáveis de ambiente
-// ---------------------------------------------------------------------------
+pub fn garantir_aplicacoes_iniciadas() -> Nil {
+  sistema.garantir_aplicacoes_iniciadas()
+}
 
-@external(erlang, "amelie_ffi", "ensure_applications_started")
-pub fn garantir_aplicacoes_iniciadas() -> Nil
+fn medir_disco_mb(db_path: String, media_dir: String) -> Int {
+  let do_banco =
+    tamanho_arquivo(db_path)
+    + tamanho_arquivo(db_path <> "-wal")
+    + tamanho_arquivo(db_path <> "-shm")
+  let do_spool = case simplifile.get_files(media_dir) {
+    Ok(arquivos) ->
+      list.fold(arquivos, 0, fn(total, caminho) {
+        total + tamanho_arquivo(caminho)
+      })
+    Error(_) -> 0
+  }
+  { do_banco + do_spool } / 1024 / 1024
+}
+
+fn tamanho_arquivo(caminho: String) -> Int {
+  case simplifile.file_info(caminho) {
+    Ok(info) -> info.size
+    Error(_) -> 0
+  }
+}
 
 pub fn main() {
   dot_env.new()
@@ -172,8 +192,9 @@ pub fn main() {
       })
   }
 
+  let media_dir = sistema.ler_env_ou("MEDIA_TEMP_DIR", "/tmp/amelie-media")
   let #(_supervisor, procs) =
-    arvore_supervisao.iniciar_aplicacao(
+    arvore_supervisao.iniciar_aplicacao_com_medicao(
       transacoes_p,
       mensageiro,
       ponte,
@@ -183,6 +204,7 @@ pub fn main() {
       Some(offline_retry_interval_ms),
       admin_avisos,
       montar_poller,
+      fn() { medir_disco_mb(db_path, media_dir) },
     )
     |> result.lazy_unwrap(fn() {
       panic as "falha ao iniciar árvore de supervisão de processos de suporte"

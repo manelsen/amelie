@@ -140,6 +140,37 @@ pub fn iniciar_aplicacao(
   #(static_supervisor.Supervisor, ProcessosSupervisionados),
   actor.StartError,
 ) {
+  iniciar_aplicacao_com_medicao(
+    transacoes,
+    mensageiro,
+    ponte,
+    video_contexto,
+    deletar_arquivo_remoto,
+    intervalo_manutencao_ms,
+    intervalo_offline_ms,
+    admin_chat_id,
+    montar_poller_telegram,
+    fn() { 0 },
+  )
+}
+
+pub fn iniciar_aplicacao_com_medicao(
+  transacoes: TransacaoPorta,
+  mensageiro: MensageiroPorta,
+  ponte: PontePorta,
+  video_contexto: VideoContextoPorta,
+  deletar_arquivo_remoto: fn(String) -> Result(Nil, Erro),
+  intervalo_manutencao_ms: Int,
+  intervalo_offline_ms: Option(Int),
+  admin_chat_id: Option(IdChat),
+  montar_poller_telegram: Option(
+    fn(ProcessosSupervisionados) -> receptor_telegram.ConfigPoller,
+  ),
+  medir_disco_mb: fn() -> Int,
+) -> Result(
+  #(static_supervisor.Supervisor, ProcessosSupervisionados),
+  actor.StartError,
+) {
   let name_cb_gemini = process.new_name("amelie_cb_gemini")
   let name_cb_openrouter = process.new_name("amelie_cb_openrouter")
   let name_cache_gemini = process.new_name("amelie_cache_gemini")
@@ -216,7 +247,10 @@ pub fn iniciar_aplicacao(
     ))
     |> static_supervisor.add(cache_ia.supervisionado(name_cache_gemini))
     |> static_supervisor.add(cache_ia.supervisionado(name_cache_openrouter))
-    |> static_supervisor.add(metricas.supervisionado(name_metricas))
+    |> static_supervisor.add(metricas.supervisionado_com_disco(
+      name_metricas,
+      medir_disco_mb,
+    ))
     |> static_supervisor.add(fila_midia.supervisionado_um(name_fila_img))
     |> static_supervisor.add(fila_midia.supervisionado_um(name_fila_aud))
     |> static_supervisor.add(fila_midia.supervisionado_um(name_fila_vid))

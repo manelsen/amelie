@@ -1,3 +1,4 @@
+import core/decisao_entrega
 import dominio/erro
 import dominio/id_chat
 import dominio/transacao as t
@@ -15,6 +16,7 @@ import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/ponte_porta.{type PontePorta}
 import portas/transacao_porta.{type TransacaoPorta}
 import shell/ator_vivo
+import shell/entrega_auditada
 import shell/sistema
 
 pub type FilaOffline =
@@ -324,58 +326,16 @@ fn reenviar_transacao(state: Estado, tx: t.Transacao) -> Bool {
               True
             }
             Error(e) -> {
-              case e_erro_sessao(e), e_erro_definitivo(e) {
-                True, _ -> {
-                  state.transacoes.atualizar_erro(
-                    id,
-                    erro.descricao(e),
-                    tx.tentativas,
-                  )
-                  |> sistema.registrar_falha(
-                    "FilaOffline: falha ao atualizar erro de sessão da transação "
-                    <> int.to_string(id),
-                  )
-                  logging.log(
-                    logging.Info,
-                    "FilaOffline: transação "
-                      <> int.to_string(id)
-                      <> " aguardando a sessão do WhatsApp: "
-                      <> erro.descricao(e),
-                  )
-                }
-                _, True -> {
-                  state.transacoes.atualizar_erro(
-                    id,
-                    erro.descricao(e) <> " (descarte definitivo)",
-                    tx.tentativas + 1,
-                  )
-                  |> sistema.registrar_falha(
-                    "FilaOffline: falha ao registrar erro definitivo da transação "
-                    <> int.to_string(id),
-                  )
-                  state.transacoes.atualizar_status(id, t.Descartada)
-                  |> sistema.registrar_falha(
-                    "FilaOffline: falha ao marcar descarte definitivo da transação "
-                    <> int.to_string(id),
-                  )
-                  logging.log(
-                    logging.Warning,
-                    "FilaOffline: transação "
-                      <> int.to_string(id)
-                      <> " descartada imediatamente por erro definitivo: "
-                      <> erro.descricao(e),
-                  )
-                }
-                _, False -> {
-                  state.transacoes.atualizar_erro(
-                    id,
-                    erro.descricao(e),
-                    tx.tentativas + 1,
-                  )
-                  |> sistema.registrar_falha(
-                    "FilaOffline: falha ao registrar erro transitório da transação "
-                    <> int.to_string(id),
-                  )
+              case
+                entrega_auditada.registrar_falha_envio(
+                  state.transacoes,
+                  id,
+                  tx.tentativas,
+                  e,
+                  "FilaOffline",
+                )
+              {
+                decisao_entrega.RetentarDepois(..) ->
                   logging.log(
                     logging.Warning,
                     "FilaOffline: falha ao enviar transação "
@@ -383,7 +343,8 @@ fn reenviar_transacao(state: Estado, tx: t.Transacao) -> Bool {
                       <> ": "
                       <> erro.descricao(e),
                   )
-                }
+                decisao_entrega.AguardarSessao(..)
+                | decisao_entrega.DescartarDefinitivo(..) -> Nil
               }
               False
             }

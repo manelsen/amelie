@@ -1,7 +1,14 @@
 // Testes do extrator de conteúdo textual de páginas web (extrator_url).
 
+import adaptadores/whatsmeow_http
+import gleam/bit_array
+import gleam/bytes_tree
+import gleam/erlang/process
+import gleam/http/response
+import gleam/int
 import gleam/string
 import gleeunit/should
+import mist
 import shell/extrator_url
 
 pub fn extrai_texto_simples_test() {
@@ -45,4 +52,44 @@ pub fn decodifica_entidades_html_test() {
     "<p>Preço &amp; valor: R$&nbsp;50,00 &mdash; &ldquo;oferta especial&rdquo; &#39;amigo&#39;</p>"
   let texto = extrator_url.extrair_texto(html)
   texto |> should.equal("Preço & valor: R$ 50,00 — \"oferta especial\" 'amigo'")
+}
+
+pub fn buscar_extrai_artigo_via_ponte_http_test() {
+  let porta = process.new_subject()
+  let assert Ok(_) =
+    mist.new(fn(req) {
+      case req.path {
+        "/fetch" -> {
+          let assert Ok(lido) = mist.read_body(req, 1024 * 64)
+          let assert Ok(corpo) = bit_array.to_string(lido.body)
+          string.contains(corpo, "https://exemplo.org/materia")
+          |> should.be_true
+          let html =
+            "<html><body><nav>Menu</nav><article><p>Conteúdo principal da reportagem extraído pela ponte com mais de cinquenta caracteres.</p></article></body></html>"
+          response.new(200)
+          |> response.set_header("content-type", "text/html")
+          |> response.set_body(mist.Bytes(bytes_tree.from_string(html)))
+        }
+        _ ->
+          response.new(404)
+          |> response.set_body(mist.Bytes(bytes_tree.from_string("")))
+      }
+    })
+    |> mist.port(0)
+    |> mist.bind("127.0.0.1")
+    |> mist.after_start(fn(numero, _, _) { process.send(porta, numero) })
+    |> mist.start
+
+  let assert Ok(numero) = process.receive(porta, 2000)
+  let ponte =
+    whatsmeow_http.criar_ponte(whatsmeow_http.Conexao(
+      url: "http://127.0.0.1:" <> int.to_string(numero),
+      token: "tok",
+    ))
+
+  let assert Ok(texto) =
+    extrator_url.buscar(ponte, "https://exemplo.org/materia")
+  string.contains(texto, "Conteúdo principal da reportagem")
+  |> should.be_true
+  string.contains(texto, "Menu") |> should.be_false
 }

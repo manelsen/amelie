@@ -1,3 +1,4 @@
+import core/metricas_resumo
 import dominio/acao
 import dominio/erro
 import gleam/erlang/process
@@ -97,9 +98,11 @@ pub fn atores_nomeados_sem_dono_nao_geram_panic_test() {
   cache_ia.obter(cache, "chave") |> should.equal(None)
 
   let met = process.named_subject(process.new_name("metricas_ausente"))
-  metricas.registrar(met, metricas.MensagensProcessadas)
-  metricas.consultar(met) |> should.equal(metricas.Estado(0, 0, 0, 0, 0, 0, 0))
-  metricas.consultar_resumo(met) |> should.equal(metricas.Resumo(0, 0, 0, 0, 0))
+  metricas.registrar(met, metricas_resumo.MensagensProcessadas)
+  metricas.consultar(met)
+  |> should.equal(metricas_resumo.Estado(0, 0, 0, 0, 0, 0, 0))
+  metricas.consultar_resumo(met)
+  |> should.equal(metricas_resumo.Resumo(0, 0, 0, 0, 0))
 
   let atrasadas = process.named_subject(process.new_name("atrasadas_ausente"))
   fila_atrasadas.enfileirar(atrasadas, fn() { Nil })

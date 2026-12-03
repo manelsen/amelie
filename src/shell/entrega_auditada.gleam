@@ -1,6 +1,9 @@
+import core/acessibilidade
+import core/decisao_entrega
 import core/privacidade
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
+import dominio/mensagem.{type Mensagem}
 import dominio/texto_partes
 import dominio/transacao
 import gleam/int
@@ -9,7 +12,6 @@ import gleam/option.{type Option, None, Some}
 import logging
 import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/transacao_porta.{type TransacaoPorta}
-import shell/fila_offline
 import shell/sistema
 
 /// Envia a resposta e audita a entrega. Devolve Ok também quando o envio
@@ -176,67 +178,119 @@ fn marcar_entregue(
   }
 }
 
+pub fn entregar_para_mensagem(
+  para: IdChat,
+  tipo: transacao.TipoEntrega,
+  conteudo: String,
+  msg: Mensagem,
+  mensageiro: MensageiroPorta,
+  transacoes: TransacaoPorta,
+) -> Result(Nil, Erro) {
+  let conteudo_sanitizado = acessibilidade.sanitizar_saida_voz(conteudo)
+  case msg.message_id {
+    Some(mid) ->
+      enviar_citando(
+        para,
+        tipo,
+        conteudo_sanitizado,
+        mid,
+        msg.remetente,
+        mensageiro,
+        transacoes,
+      )
+    None -> enviar(para, tipo, conteudo_sanitizado, mensageiro, transacoes)
+  }
+}
+
+/// Reage à mensagem original quando houver message_id. Fire-and-forget.
+pub fn reagir_mensagem(
+  msg: Mensagem,
+  emoji: String,
+  mensageiro: MensageiroPorta,
+) -> Nil {
+  case msg.message_id {
+    Some(mid) -> {
+      let _ = mensageiro.reagir(msg.chat_id, mid, msg.remetente, emoji)
+      Nil
+    }
+    None -> Nil
+  }
+}
+
+pub fn registrar_falha_envio(
+  transacoes: TransacaoPorta,
+  id: Int,
+  tentativas_atuais: Int,
+  e: Erro,
+  origem: String,
+) -> decisao_entrega.AcaoFalhaEntrega {
+  let decisao = decisao_entrega.classificar(e, tentativas_atuais)
+  case decisao {
+    decisao_entrega.AguardarSessao(desc, tentativas) -> {
+      transacoes.atualizar_erro(id, desc, tentativas)
+      |> sistema.registrar_falha(
+        origem
+        <> ": falha ao registrar erro de sessão da transação "
+        <> int.to_string(id),
+      )
+      logging.log(
+        logging.Info,
+        origem
+          <> ": transação "
+          <> int.to_string(id)
+          <> " aguardando a sessão do WhatsApp: "
+          <> erro.descricao(e),
+      )
+    }
+    decisao_entrega.DescartarDefinitivo(desc, tentativas) -> {
+      transacoes.atualizar_erro(id, desc, tentativas)
+      |> sistema.registrar_falha(
+        origem
+        <> ": falha ao registrar erro definitivo da transação "
+        <> int.to_string(id),
+      )
+      transacoes.atualizar_status(id, transacao.Descartada)
+      |> sistema.registrar_falha(
+        origem <> ": falha ao descartar transação " <> int.to_string(id),
+      )
+      logging.log(
+        logging.Warning,
+        origem
+          <> ": transação "
+          <> int.to_string(id)
+          <> " descartada imediatamente por erro definitivo: "
+          <> erro.descricao(e),
+      )
+    }
+    decisao_entrega.RetentarDepois(desc, tentativas) ->
+      transacoes.atualizar_erro(id, desc, tentativas)
+      |> sistema.registrar_falha(
+        origem <> ": falha ao registrar erro da transação " <> int.to_string(id),
+      )
+  }
+  decisao
+}
+
 fn marcar_falha(
   transacoes: TransacaoPorta,
   tx: transacao.Transacao,
   e: Erro,
 ) -> DestinoFalha {
   case tx.id {
-    Some(id) -> {
-      case fila_offline.e_erro_sessao(e), fila_offline.e_erro_definitivo(e) {
-        // Sessão fora do ar: fica pendente, sem gastar tentativa, até a
-        // fila offline ver a sessão de volta.
-        True, _ -> {
-          logging.log(
-            logging.Info,
-            "EntregaAuditada: transação "
-              <> int.to_string(id)
-              <> " aguardando a sessão do WhatsApp: "
-              <> erro.descricao(e),
-          )
-          transacoes.atualizar_erro(id, erro.descricao(e), tx.tentativas)
-          |> sistema.registrar_falha(
-            "EntregaAuditada: falha ao registrar erro de sessão da transação "
-            <> int.to_string(id),
-          )
-          FicaNaFila
-        }
-        _, True -> {
-          transacoes.atualizar_erro(
-            id,
-            erro.descricao(e) <> " (descarte definitivo)",
-            tx.tentativas + 1,
-          )
-          |> sistema.registrar_falha(
-            "EntregaAuditada: falha ao registrar erro definitivo da transação "
-            <> int.to_string(id),
-          )
-          transacoes.atualizar_status(id, transacao.Descartada)
-          |> sistema.registrar_falha(
-            "EntregaAuditada: falha ao descartar transação "
-            <> int.to_string(id),
-          )
-          logging.log(
-            logging.Warning,
-            "EntregaAuditada: transação "
-              <> int.to_string(id)
-              <> " descartada imediatamente por erro definitivo: "
-              <> erro.descricao(e),
-          )
-          NaoVaiChegar
-        }
-        _, False -> {
-          // Mesmo que atualizar_erro falhe, a linha continua pendente e a
-          // fila offline a encontra.
-          transacoes.atualizar_erro(id, erro.descricao(e), tx.tentativas + 1)
-          |> sistema.registrar_falha(
-            "EntregaAuditada: falha ao registrar erro da transação "
-            <> int.to_string(id),
-          )
-          FicaNaFila
-        }
+    Some(id) ->
+      case
+        registrar_falha_envio(
+          transacoes,
+          id,
+          tx.tentativas,
+          e,
+          "EntregaAuditada",
+        )
+      {
+        decisao_entrega.DescartarDefinitivo(..) -> NaoVaiChegar
+        decisao_entrega.AguardarSessao(..)
+        | decisao_entrega.RetentarDepois(..) -> FicaNaFila
       }
-    }
     None -> NaoVaiChegar
   }
 }

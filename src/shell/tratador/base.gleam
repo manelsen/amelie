@@ -1,6 +1,5 @@
 // Base comum dos módulos do tratador: as portas e as formas de responder.
 
-import core/acessibilidade
 import core/privacidade
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
@@ -67,27 +66,14 @@ pub fn entregar(
   msg: Mensagem,
   portas: Portas,
 ) -> Result(Nil, Erro) {
-  let conteudo_sanitizado = acessibilidade.sanitizar_saida_voz(conteudo)
-  case msg.message_id {
-    option.Some(mid) ->
-      entrega_auditada.enviar_citando(
-        para,
-        tipo,
-        conteudo_sanitizado,
-        mid,
-        msg.remetente,
-        portas.mensageiro,
-        portas.transacoes,
-      )
-    option.None ->
-      entrega_auditada.enviar(
-        para,
-        tipo,
-        conteudo_sanitizado,
-        portas.mensageiro,
-        portas.transacoes,
-      )
-  }
+  entrega_auditada.entregar_para_mensagem(
+    para,
+    tipo,
+    conteudo,
+    msg,
+    portas.mensageiro,
+    portas.transacoes,
+  )
 }
 
 /// Resposta de texto auditada, sem citar a mensagem original.

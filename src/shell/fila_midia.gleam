@@ -2,8 +2,10 @@
 // Shell: tem side effects (chama IA, envia mensagens).
 
 import core/acessibilidade
+import core/metricas_resumo
 import core/privacidade
 import core/prompt/montador
+import core/transcricao
 import dominio/acao.{
   type TipoMidia, MidiaAudio, MidiaDocumento, MidiaImagem, MidiaSticker,
   MidiaVideo,
@@ -29,12 +31,12 @@ import portas/ia_porta.{type IAPorta}
 import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/transacao_porta.{type TransacaoPorta}
 import portas/video_contexto_porta.{type VideoContextoPorta}
+import shell/arquivos_temporarios
 import shell/ator_vivo
 import shell/entrega_auditada
 import shell/metricas.{type Metricas}
 import shell/sistema
 import shell/tarefa_isolada
-import simplifile
 
 pub type FilaMidia =
   Subject(MensagemFila)
@@ -220,7 +222,7 @@ fn processar(
       descrever(chat_id, msg, tipo, ctx, fn() {
         let prompt = montador.montar_para_audio(cfg)
         ia.processar_audio(dados, mime, prompt, cfg.modelo)
-        |> result.map(limpar_timestamps)
+        |> result.map(transcricao.limpar_timestamps)
       })
     MidiaDocumento, Documento(mime:, dados:, ..) ->
       descrever(chat_id, msg, tipo, ctx, fn() {
@@ -263,7 +265,7 @@ fn descrever(
     logging.Info,
     prefixo <> " Concluído para " <> privacidade.mascarar(chat_id),
   )
-  metricas.registrar(ctx.metricas, metricas.MidiaPorTipo(tipo))
+  metricas.registrar(ctx.metricas, metricas_resumo.MidiaPorTipo(tipo))
   reagir(msg, "🆗", ctx.mensageiro)
   entregar(chat_id, tipo, resposta, msg, ctx)
 }
@@ -304,7 +306,7 @@ fn descrever_video(
 ) -> Result(String, Erro) {
   let prompt = prompt_video(ctx.cfg, msg.legenda, caminho)
   let upload = ctx.ia.fazer_upload_video(caminho, mime)
-  let _ = simplifile.delete_file(caminho)
+  let _ = arquivos_temporarios.deletar(caminho)
   use uri <- result.try(upload)
   let processamento = {
     use _ <- result.try(ctx.ia.aguardar_video_ativo(uri))
@@ -335,7 +337,7 @@ fn prompt_video(
   use <- bool.lazy_guard(eh_sticker_animado, fn() {
     montador.montar_para_sticker_animado(cfg, legenda)
   })
-  let tem_audio = video_tem_audio(caminho)
+  let tem_audio = sistema.video_tem_audio(caminho)
   case cfg.legenda_ativo && tem_audio {
     True -> montador.montar_para_legenda(cfg)
     False -> montador.montar_para_video_com_audio(cfg, legenda, tem_audio)
@@ -404,13 +406,7 @@ fn reagir_inicio(msg: Mensagem, mensageiro: MensageiroPorta) -> Nil {
 
 // Reage à mensagem original. Fire-and-forget — ignora falha.
 fn reagir(msg: Mensagem, emoji: String, mensageiro: MensageiroPorta) -> Nil {
-  case msg.message_id {
-    option.Some(mid) -> {
-      let _ = mensageiro.reagir(msg.chat_id, mid, msg.remetente, emoji)
-      Nil
-    }
-    option.None -> Nil
-  }
+  entrega_auditada.reagir_mensagem(msg, emoji, mensageiro)
 }
 
 // Entrega citando a mensagem original quando possível e grava no histórico.
@@ -427,45 +423,12 @@ fn entregar(
     TurnoAssistente(resposta_sanitizada),
   ])
   |> sistema.registrar_falha("Falha ao gravar mídia e resposta no histórico")
-  case msg.message_id {
-    option.Some(mid) ->
-      entrega_auditada.enviar_citando(
-        chat_id,
-        transacao.DescricaoMidia(tipo),
-        resposta_sanitizada,
-        mid,
-        msg.remetente,
-        ctx.mensageiro,
-        ctx.transacoes,
-      )
-    option.None ->
-      entrega_auditada.enviar(
-        chat_id,
-        transacao.DescricaoMidia(tipo),
-        resposta_sanitizada,
-        ctx.mensageiro,
-        ctx.transacoes,
-      )
-  }
+  entrega_auditada.entregar_para_mensagem(
+    chat_id,
+    transacao.DescricaoMidia(tipo),
+    resposta_sanitizada,
+    msg,
+    ctx.mensageiro,
+    ctx.transacoes,
+  )
 }
-
-// Remove timestamps (MM:SS ou HH:MM:SS) que o Gemini insiste em gerar,
-// e colapsa linhas vazias resultantes.
-fn limpar_timestamps(texto: String) -> String {
-  let limpo = remover_timestamps_ffi(texto)
-  // Colapsa múltiplas quebras de linha em no máximo duas (separador de parágrafo)
-  colapsar_linhas_vazias(limpo)
-}
-
-fn colapsar_linhas_vazias(texto: String) -> String {
-  case string.contains(texto, "\n\n\n") {
-    True -> colapsar_linhas_vazias(string.replace(texto, "\n\n\n", "\n\n"))
-    False -> string.trim(texto)
-  }
-}
-
-@external(erlang, "amelie_ffi", "strip_timestamps")
-fn remover_timestamps_ffi(texto: String) -> String
-
-@external(erlang, "amelie_ffi", "video_tem_audio")
-fn video_tem_audio(caminho: String) -> Bool

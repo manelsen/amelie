@@ -20,6 +20,7 @@ import portas/telegram_porta.{
 }
 import shell/anti_spam
 import shell/arquivos_temporarios
+import shell/entrega_auditada
 import shell/fila_atrasadas.{type FilaAtrasadas}
 import shell/sistema
 import shell/tratador/base.{type Portas}
@@ -393,13 +394,7 @@ fn avisar(chat_id: IdChat, texto: String, portas: Portas) -> Nil {
 }
 
 fn reagir_se_possivel(msg: Mensagem, portas: Portas) -> Nil {
-  case msg.message_id {
-    Some(mid) -> {
-      let _ = portas.mensageiro.reagir(msg.chat_id, mid, msg.remetente, "🤔")
-      Nil
-    }
-    None -> Nil
-  }
+  entrega_auditada.reagir_mensagem(msg, "🤔", portas.mensageiro)
 }
 
 pub fn processar_updates(

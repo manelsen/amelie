@@ -3,6 +3,7 @@
 
 import adaptadores/cliente_http
 import adaptadores/gemini_diagnostico
+import adaptadores/gemini_upload
 import adaptadores/gemini_url
 import dominio/erro.{type Erro}
 import dominio/mensagem.{type Turno, TurnoAssistente, TurnoUsuario}
@@ -44,7 +45,7 @@ pub fn criar_com_prefixo(
       processar_inline(api_key, prefixo_permitido, dados, mime, prompt, modelo)
     },
     fazer_upload_video: fn(caminho, mime) {
-      fazer_upload_video(api_key, caminho, mime)
+      fazer_upload_video(api_key, prefixo_permitido, caminho, mime)
     },
     aguardar_video_ativo: fn(uri) {
       aguardar_video_ativo(api_key, prefixo_permitido, uri)
@@ -160,7 +161,13 @@ fn processar_audio(
 
   let mime = normalizar_mime(mime)
   use uri <- result.try(
-    enviar_dados_ffi(api_key, dados, mime) |> interpretar_upload,
+    gemini_upload.enviar_bytes(
+      url_upload(prefixo_permitido),
+      api_key,
+      dados,
+      mime,
+    )
+    |> interpretar_upload,
   )
   let resultado = {
     use _ <- result.try(aguardar_arquivo_ativo(
@@ -276,21 +283,26 @@ fn processar_arquivo_com_system(
 // File API — upload, poll, delete
 // ---------------------------------------------------------------------------
 
-fn fazer_upload_video(
-  api_key: String,
-  caminho: String,
-  mime: String,
-) -> Result(String, Erro) {
-  // Gemini File API exige multipart binary — usamos FFI para enviar o arquivo diretamente.
-  fazer_upload_arquivo(api_key, caminho, mime)
+fn url_upload(prefixo_permitido: String) -> String {
+  case prefixo_permitido == gemini_url.prefixo_api {
+    True -> gemini_upload.url_upload_padrao
+    False -> prefixo_permitido <> "upload/v1beta/files"
+  }
 }
 
-fn fazer_upload_arquivo(
+fn fazer_upload_video(
   api_key: String,
+  prefixo_permitido: String,
   caminho: String,
   mime: String,
 ) -> Result(String, Erro) {
-  enviar_arquivo_ffi(api_key, caminho, mime) |> interpretar_upload
+  gemini_upload.enviar_arquivo(
+    url_upload(prefixo_permitido),
+    api_key,
+    caminho,
+    mime,
+  )
+  |> interpretar_upload
 }
 
 fn interpretar_upload(
@@ -576,21 +588,3 @@ fn extrair_uri_arquivo(json_str: String) -> Result(String, Nil) {
   json.parse(json_str, decoder)
   |> result.map_error(fn(_) { Nil })
 }
-
-// ---------------------------------------------------------------------------
-// FFI
-// ---------------------------------------------------------------------------
-
-@external(erlang, "amelie_ffi", "upload_bytes")
-fn enviar_dados_ffi(
-  api_key: String,
-  dados: BitArray,
-  mime: String,
-) -> Result(String, String)
-
-@external(erlang, "amelie_ffi", "upload_file")
-fn enviar_arquivo_ffi(
-  api_key: String,
-  caminho: String,
-  mime: String,
-) -> Result(String, String)

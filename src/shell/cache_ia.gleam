@@ -2,7 +2,9 @@
 // Evita chamadas repetidas para prompts idênticos no mesmo contexto.
 // Chave: SHA256 dos argumentos completos serializados. TTL: 1h. Máximo: 500 entradas.
 
-import dominio/mensagem.{type Turno}
+import dominio/mensagem.{type Turno, TurnoAssistente, TurnoUsuario}
+import gleam/bit_array
+import gleam/crypto
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
 import gleam/list
@@ -10,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
+import gleam/string
 import shell/ator_vivo
 import shell/sistema
 
@@ -100,9 +103,34 @@ fn evict(estado: Estado) -> Estado {
   }
 }
 
-/// Inclui o histórico completo e seus papéis, sem colisões por delimitadores.
-@external(erlang, "amelie_ffi", "cache_key")
-pub fn chave(prompt: String, historico: List(Turno), modelo: String) -> String
+/// Inclui o histórico completo e seus papéis com tamanho explícito por parte,
+/// eliminando colisões por delimitadores.
+pub fn chave(prompt: String, historico: List(Turno), modelo: String) -> String {
+  let partes_historico =
+    list.map(historico, fn(t) {
+      let #(papel, conteudo) = case t {
+        TurnoUsuario(c) -> #("u", c)
+        TurnoAssistente(c) -> #("a", c)
+      }
+      bit_array.concat([parte_com_tamanho(papel), parte_com_tamanho(conteudo)])
+    })
+  let payload =
+    bit_array.concat([
+      <<"cache_v2":utf8>>,
+      parte_com_tamanho(prompt),
+      <<list.length(historico):int-big-size(32)>>,
+      bit_array.concat(partes_historico),
+      parte_com_tamanho(modelo),
+    ])
+  crypto.hash(crypto.Sha256, payload)
+  |> bit_array.base16_encode
+  |> string.lowercase
+}
+
+fn parte_com_tamanho(texto: String) -> BitArray {
+  let bytes = <<texto:utf8>>
+  <<bit_array.byte_size(bytes):int-big-size(32), bytes:bits>>
+}
 
 pub fn obter(cache: CacheIA, k: String) -> Option(String) {
   ator_vivo.chamar(cache, 1000, Obter(k, _))

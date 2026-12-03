@@ -1,6 +1,7 @@
 // Testes do processamento assíncrono da fila de mídia: descrição pela IA,
 // entrega, histórico e contexto de vídeo para follow-up.
 
+import core/metricas_resumo
 import dominio/acao.{MidiaAudio, MidiaImagem, MidiaVideo}
 import dominio/erro
 import dominio/id_chat
@@ -257,7 +258,9 @@ pub fn midia_concluida_conta_na_metrica_test() {
   |> should.be_ok
 
   process.receive(contador, espera_ms)
-  |> should.equal(Ok(metricas.Incrementar(metricas.MidiaPorTipo(MidiaAudio))))
+  |> should.equal(
+    Ok(metricas.Incrementar(metricas_resumo.MidiaPorTipo(MidiaAudio))),
+  )
 }
 
 pub fn midia_com_falha_nao_conta_na_metrica_test() {

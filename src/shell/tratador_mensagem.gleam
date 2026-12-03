@@ -3,6 +3,7 @@
 
 import core/anti_spam as core_anti_spam
 import core/autorizacao
+import core/metricas_resumo
 import core/privacidade
 import core/processador
 import dominio/acao.{
@@ -328,10 +329,10 @@ fn processar_mensagem(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
     False -> Nil
   }
 
-  metricas.registrar(portas.metricas, metricas.MensagensProcessadas)
+  metricas.registrar(portas.metricas, metricas_resumo.MensagensProcessadas)
   use e <- result.try_recover(tratar_interno(msg, portas))
   limpar_midia_se_descartada(msg)
-  metricas.registrar(portas.metricas, metricas.Erros)
+  metricas.registrar(portas.metricas, metricas_resumo.Erros)
   logging.log(
     logging.Warning,
     "["
