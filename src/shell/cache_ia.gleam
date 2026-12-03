@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
+import shell/ator_vivo
 import shell/sistema
 
 // 1 hora em ms
@@ -40,16 +41,7 @@ pub fn iniciar() -> Result(CacheIA, actor.StartError) {
 pub fn iniciar_actor(
   name: Option(process.Name(MensagemCache)),
 ) -> Result(actor.Started(CacheIA), actor.StartError) {
-  let builder =
-    actor.new(dict.new())
-    |> actor.on_message(tratar)
-
-  let builder = case name {
-    Some(n) -> actor.named(builder, n)
-    None -> builder
-  }
-
-  actor.start(builder)
+  ator_vivo.iniciar_ator(dict.new(), tratar, name)
 }
 
 pub fn supervisionado(
@@ -113,14 +105,11 @@ fn evict(estado: Estado) -> Estado {
 pub fn chave(prompt: String, historico: List(Turno), modelo: String) -> String
 
 pub fn obter(cache: CacheIA, k: String) -> Option(String) {
-  let resposta = process.new_subject()
-  process.send(cache, Obter(k, resposta))
-  case process.receive(resposta, 1000) {
-    Ok(resp) -> resp
-    Error(_) -> None
-  }
+  ator_vivo.chamar(cache, 1000, Obter(k, _))
+  |> result.unwrap(None)
 }
 
 pub fn guardar(cache: CacheIA, k: String, valor: String) -> Nil {
-  process.send(cache, Guardar(k, valor))
+  let _ = ator_vivo.enviar(cache, Guardar(k, valor))
+  Nil
 }

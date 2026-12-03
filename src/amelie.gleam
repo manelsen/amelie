@@ -22,7 +22,7 @@ import gleam/erlang/process
 import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mist.{type Connection, type ResponseData}
@@ -31,12 +31,12 @@ import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/ponte_porta
 import portas/telegram_porta.{type TelegramPorta}
 import shell/arvore_supervisao
+import shell/ator_vivo
 import shell/avisos_ponte
 import shell/despachante_ia
 import shell/fila_atrasadas.{type FilaAtrasadas}
-import shell/fila_offline
 import shell/ia_resiliente
-import shell/receptor_telegram
+import shell/receptor_telegram.{type PollerTelegram}
 import shell/receptor_whatsapp
 import shell/saude
 import shell/seguranca_http
@@ -129,39 +129,21 @@ pub fn main() {
     _ -> telegram_admin_chat_id
   }
 
-  let #(_supervisor, procs) =
-    arvore_supervisao.iniciar_com_manutencao(
-      transacoes_p,
-      mensageiro,
-      ponte,
-      video_contexto_p,
-      gemini_base.deletar_arquivo,
-      manutencao_intervalo_ms,
-      admin_avisos,
-    )
-    |> result.lazy_unwrap(fn() {
-      panic as "falha ao iniciar árvore de supervisão de processos de suporte"
-    })
+  // Uma TelegramPorta só, para o long polling e para o webhook.
+  let telegram_api = telegram_http.criar_api(telegram_bot_token)
 
-  let gemini_ia =
-    gemini_base
-    |> ia_resiliente.envolver(procs.cb_gemini, procs.cache_gemini)
-  let openrouter_ia =
-    openrouter_http.criar(openrouter_api_key)
-    |> ia_resiliente.envolver(procs.cb_openrouter, procs.cache_openrouter)
-  let despachante_ia =
-    despachante_ia.DespachanteIA(gemini: gemini_ia, openrouter: openrouter_ia)
-
-  let _ =
-    fila_offline.agendar_processamento(
-      procs.fila_offline,
-      offline_retry_interval_ms,
-    )
-
-  let portas =
+  let montar_portas = fn(procs: arvore_supervisao.ProcessosSupervisionados) {
+    let gemini_ia =
+      gemini_base
+      |> ia_resiliente.envolver(procs.cb_gemini, procs.cache_gemini)
+    let openrouter_ia =
+      openrouter_http.criar(openrouter_api_key)
+      |> ia_resiliente.envolver(procs.cb_openrouter, procs.cache_openrouter)
+    let despachante =
+      despachante_ia.DespachanteIA(gemini: gemini_ia, openrouter: openrouter_ia)
     Portas(
       mensageiro: mensageiro,
-      despachante_ia: despachante_ia,
+      despachante_ia: despachante,
       config: config_p,
       historico: historico_p,
       fila: procs.fila,
@@ -176,16 +158,40 @@ pub fn main() {
       video_contexto: video_contexto_p,
       ponte: ponte,
     )
-
-  // Uma TelegramPorta só, para o long polling e para o webhook.
-  let telegram_api = telegram_http.criar_api(telegram_bot_token)
-  case telegram_bot_token {
-    "" -> Nil
-    _ -> receptor_telegram.iniciar(telegram_api, portas, procs.fila_atrasadas)
   }
 
+  let montar_poller = case telegram_bot_token {
+    "" -> None
+    _ ->
+      Some(fn(procs) {
+        receptor_telegram.ConfigPoller(
+          api: telegram_api,
+          portas: montar_portas(procs),
+          atrasadas: procs.fila_atrasadas,
+        )
+      })
+  }
+
+  let #(_supervisor, procs) =
+    arvore_supervisao.iniciar_aplicacao(
+      transacoes_p,
+      mensageiro,
+      ponte,
+      video_contexto_p,
+      gemini_base.deletar_arquivo,
+      manutencao_intervalo_ms,
+      Some(offline_retry_interval_ms),
+      admin_avisos,
+      montar_poller,
+    )
+    |> result.lazy_unwrap(fn() {
+      panic as "falha ao iniciar árvore de supervisão de processos de suporte"
+    })
+
+  let portas = montar_portas(procs)
+
   let rotas =
-    criar_rotas(
+    criar_rotas_com_poller(
       portas: portas,
       atrasadas: procs.fila_atrasadas,
       armazenamento: armazenamento,
@@ -194,6 +200,7 @@ pub fn main() {
       telegram_ativo: telegram_bot_token != "",
       admin_avisos: admin_avisos,
       bridge_token: bridge_token,
+      poller_telegram: procs.poller_telegram,
     )
 
   let assert Ok(_) =
@@ -220,6 +227,7 @@ pub opaque type Rotas {
     telegram_ativo: Bool,
     admin_avisos: Option(IdChat),
     bridge_token: String,
+    poller_telegram: Option(PollerTelegram),
   )
 }
 
@@ -233,6 +241,30 @@ pub fn criar_rotas(
   admin_avisos admin_avisos: Option(IdChat),
   bridge_token bridge_token: String,
 ) -> Rotas {
+  criar_rotas_com_poller(
+    portas:,
+    atrasadas:,
+    armazenamento:,
+    telegram_secret:,
+    telegram_api:,
+    telegram_ativo:,
+    admin_avisos:,
+    bridge_token:,
+    poller_telegram: None,
+  )
+}
+
+pub fn criar_rotas_com_poller(
+  portas portas: Portas,
+  atrasadas atrasadas: FilaAtrasadas,
+  armazenamento armazenamento: ArmazenamentoPorta,
+  telegram_secret telegram_secret: String,
+  telegram_api telegram_api: TelegramPorta,
+  telegram_ativo telegram_ativo: Bool,
+  admin_avisos admin_avisos: Option(IdChat),
+  bridge_token bridge_token: String,
+  poller_telegram poller_telegram: Option(PollerTelegram),
+) -> Rotas {
   Rotas(
     portas:,
     atrasadas:,
@@ -242,6 +274,7 @@ pub fn criar_rotas(
     telegram_ativo:,
     admin_avisos:,
     bridge_token:,
+    poller_telegram:,
   )
 }
 
@@ -258,6 +291,7 @@ pub fn tratar_requisicao(
     telegram_ativo:,
     admin_avisos:,
     bridge_token:,
+    poller_telegram:,
   ) = rotas
   case req.path {
     "/webhook" ->
@@ -283,8 +317,18 @@ pub fn tratar_requisicao(
           ponte_porta.cabecalho_token,
           bridge_token,
         )
+      let poller_saudavel = case poller_telegram {
+        Some(poller) -> ator_vivo.esta_vivo(poller)
+        None -> !telegram_ativo
+      }
       let #(codigo, corpo) = case detalhada {
-        True -> saude.detalhada(armazenamento, portas.ponte, telegram_ativo)
+        True ->
+          saude.detalhada_com_poller(
+            armazenamento,
+            portas.ponte,
+            telegram_ativo,
+            poller_saudavel,
+          )
         False -> saude.publica(armazenamento, portas.ponte)
       }
       resposta_json(codigo, corpo)

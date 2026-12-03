@@ -807,3 +807,37 @@ pub fn falha_ao_gravar_historico_no_followup_de_video_nao_avisa_erro_test() {
 
   coletar_textos(envios, []) |> should.equal(["sobre o vídeo"])
 }
+
+pub fn tratar_midia_adiada_lotada_envia_aviso_test() {
+  let envios = process.new_subject()
+  let assert Ok(fila) = fila_midia.iniciar_todas_com_vagas(1)
+  let portas =
+    base.Portas(
+      ..portas_fake.portas_ok(fixtures.config_padrao(), "resposta"),
+      mensageiro: portas_fake.mensageiro_capturar(envios),
+      fila: fila,
+    )
+
+  // 10 passam direto pelo balde; a 11ª ocupa a única vaga de mídia adiada e a
+  // 12ª recebe o aviso imediato de lotação.
+  enviar_fotos(portas, 12)
+
+  buscar_mensagem(envios, fn(texto) {
+    texto == tratador_mensagem.aviso_adiadas_lotado
+  })
+  |> should.be_true
+}
+
+fn buscar_mensagem(
+  ref: process.Subject(#(IdChat, String)),
+  bate: fn(String) -> Bool,
+) -> Bool {
+  case process.receive(ref, 1000) {
+    Error(Nil) -> False
+    Ok(#(_chat_id, texto)) ->
+      case bate(texto) {
+        True -> True
+        False -> buscar_mensagem(ref, bate)
+      }
+  }
+}

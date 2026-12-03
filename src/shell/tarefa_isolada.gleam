@@ -50,11 +50,15 @@ fn criar_ligado_e_monitorar(
   processo: fn() -> Nil,
 ) -> #(process.Pid, process.Monitor)
 
+@external(erlang, "amelie_ffi", "sair_falha_tarefa")
+fn sair_falha_tarefa() -> Nil
+
 /// Processo intermediário entre quem chama e a tarefa. A tarefa é ligada a
 /// ele (morre se ele for encerrado no tempo máximo); ele vigia quem chama e
 /// encerra a tarefa se quem chama morrer. Não há vínculo com quem chama: uma
 /// falha da tarefa não o derruba, só aparece no monitor dele.
 fn guardar(chamador: process.Pid, tarefa: fn() -> Nil) -> Nil {
+  process.trap_exits(True)
   let do_chamador = process.monitor(chamador)
   // Ligada e monitorada num passo só, pelo mesmo motivo de `executar`.
   let #(trabalho, do_trabalho) = criar_ligado_e_monitorar(tarefa)
@@ -72,7 +76,7 @@ fn guardar(chamador: process.Pid, tarefa: fn() -> Nil) -> Nil {
     })
   case process.selector_receive_forever(fim) {
     True -> Nil
-    // A tarefa quebrou: o guardião sai com erro para quem chama ver Quebrou.
-    False -> panic as "tarefa isolada quebrou"
+    // A tarefa quebrou: o guardião sai com motivo controlado para quem chama ver Quebrou.
+    False -> sair_falha_tarefa()
   }
 }

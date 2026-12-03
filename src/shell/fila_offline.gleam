@@ -2,6 +2,7 @@ import dominio/erro
 import dominio/id_chat
 import dominio/transacao as t
 import gleam/erlang/process
+import gleam/erlang/reference.{type Reference}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -22,6 +23,7 @@ pub type FilaOffline =
 
 pub type Mensagem {
   ProcessarPendentes
+  Tick(marca: Reference)
   Parar
 }
 
@@ -31,6 +33,9 @@ pub type Estado {
     mensageiro: MensageiroPorta,
     ponte: PontePorta,
     tentativas_max: Int,
+    intervalo_ms: Option(Int),
+    destino_tick: Option(process.Subject(Mensagem)),
+    tick_esperado: Reference,
   )
 }
 
@@ -103,16 +108,51 @@ pub fn iniciar_actor(
   tentativas_max: Int,
   name: Option(process.Name(Mensagem)),
 ) -> Result(actor.Started(FilaOffline), actor.StartError) {
-  let state =
-    Estado(
-      transacoes: transacoes,
-      mensageiro: mensageiro,
-      ponte: ponte,
-      tentativas_max: tentativas_max,
-    )
+  iniciar_actor_periodico(
+    transacoes,
+    mensageiro,
+    ponte,
+    tentativas_max,
+    None,
+    name,
+  )
+}
 
+pub fn iniciar_actor_periodico(
+  transacoes: TransacaoPorta,
+  mensageiro: MensageiroPorta,
+  ponte: PontePorta,
+  tentativas_max: Int,
+  intervalo_ms: Option(Int),
+  name: Option(process.Name(Mensagem)),
+) -> Result(actor.Started(FilaOffline), actor.StartError) {
+  let marca = reference.new()
   let builder =
-    actor.new(state)
+    actor.new_with_initialiser(1000, fn(eu) {
+      let destino = case name {
+        Some(n) -> process.named_subject(n)
+        None -> eu
+      }
+      case intervalo_ms {
+        Some(ms) -> {
+          process.send_after(destino, ms, Tick(marca))
+          Nil
+        }
+        None -> Nil
+      }
+      Estado(
+        transacoes: transacoes,
+        mensageiro: mensageiro,
+        ponte: ponte,
+        tentativas_max: tentativas_max,
+        intervalo_ms: intervalo_ms,
+        destino_tick: Some(destino),
+        tick_esperado: marca,
+      )
+      |> actor.initialised
+      |> actor.returning(destino)
+      |> Ok
+    })
     |> actor.on_message(tratar)
 
   let builder = case name {
@@ -135,12 +175,48 @@ pub fn supervisionado(
   })
 }
 
+pub fn supervisionado_periodico(
+  transacoes: TransacaoPorta,
+  mensageiro: MensageiroPorta,
+  ponte: PontePorta,
+  tentativas_max: Int,
+  intervalo_ms: Int,
+  name: process.Name(Mensagem),
+) -> supervision.ChildSpecification(FilaOffline) {
+  supervision.worker(fn() {
+    iniciar_actor_periodico(
+      transacoes,
+      mensageiro,
+      ponte,
+      tentativas_max,
+      Some(intervalo_ms),
+      Some(name),
+    )
+  })
+}
+
 fn tratar(state: Estado, msg: Mensagem) -> actor.Next(Estado, Mensagem) {
   case msg {
     ProcessarPendentes -> {
       logging.log(logging.Debug, "FilaOffline: processando pendentes")
       processar_pendentes(state)
     }
+
+    Tick(marca) if marca == state.tick_esperado -> {
+      logging.log(logging.Debug, "FilaOffline: processando pendentes")
+      let _ = processar_pendentes(state)
+      let proxima = reference.new()
+      case state.intervalo_ms, state.destino_tick {
+        Some(ms), Some(destino) -> {
+          process.send_after(destino, ms, Tick(proxima))
+          Nil
+        }
+        _, _ -> Nil
+      }
+      actor.continue(Estado(..state, tick_esperado: proxima))
+    }
+
+    Tick(_) -> actor.continue(state)
 
     Parar -> {
       logging.log(logging.Info, "FilaOffline: parando")

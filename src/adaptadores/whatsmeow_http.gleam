@@ -220,8 +220,9 @@ pub fn checar_status_com_timeout(
     }),
   )
   let decoder = {
+    use conectado <- decode.optional_field("connected", True, decode.bool)
     use logged_in <- decode.optional_field("logged_in", False, decode.bool)
-    decode.success(StatusPonte(conectado: True, logado: logged_in))
+    decode.success(StatusPonte(conectado: conectado, logado: logged_in))
   }
   // Sem checar o status, um 401 (token errado) com corpo JSON passava por
   // "conectado, não pareado".

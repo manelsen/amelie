@@ -108,18 +108,13 @@ pub fn iniciar_actor_com_intervalo(
   intervalo_ms: Int,
 ) -> Result(actor.Started(Metricas), actor.StartError) {
   let marca = reference.new()
-  let builder =
-    actor.new(estado_ator_inicial(marca))
-    |> actor.on_message(fn(state, msg) {
-      tratar(state, msg, name, intervalo_ms)
-    })
-
-  let builder = case name {
-    Some(n) -> actor.named(builder, n)
-    None -> builder
-  }
-
-  case actor.start(builder) {
+  case
+    ator_vivo.iniciar_ator(
+      estado_ator_inicial(marca),
+      fn(state, msg) { tratar(state, msg, name, intervalo_ms) },
+      name,
+    )
+  {
     Ok(started) -> {
       // Sem nome não há para onde reagendar; `iniciar()` e os fakes não
       // precisam de histórico, e `ConsultarResumo` ainda lê o instante atual.
@@ -204,21 +199,13 @@ pub fn registrar(metricas: Metricas, tipo: TipoContador) -> Nil {
 }
 
 pub fn consultar(metricas: Metricas) -> Estado {
-  let resposta = process.new_subject()
-  process.send(metricas, Consultar(resposta))
-  case process.receive(resposta, 5000) {
-    Ok(estado) -> estado
-    Error(_) -> estado_inicial()
-  }
+  ator_vivo.chamar(metricas, 5000, Consultar)
+  |> result.unwrap(estado_inicial())
 }
 
 pub fn consultar_resumo(metricas: Metricas) -> Resumo {
-  let resposta = process.new_subject()
-  process.send(metricas, ConsultarResumo(resposta))
-  case process.receive(resposta, 5000) {
-    Ok(resumo) -> resumo
-    Error(_) -> calcular_resumo([])
-  }
+  ator_vivo.chamar(metricas, 5000, ConsultarResumo)
+  |> result.unwrap(calcular_resumo([]))
 }
 
 pub fn calcular_resumo(amostras: List(Amostra)) -> Resumo {

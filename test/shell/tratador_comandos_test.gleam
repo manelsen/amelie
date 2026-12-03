@@ -679,6 +679,31 @@ pub fn status_mostra_whatsapp_conectado_test() {
   |> should.be_true
 }
 
+pub fn status_mostra_whatsapp_desconectado_quando_logado_mas_offline_test() {
+  let texto =
+    executar_como_admin(
+      "status",
+      "",
+      portas_fake.ponte_com_status(StatusPonte(conectado: False, logado: True)),
+    )
+  string.contains(texto, "🟡 Desconectado (sessão autenticada, reconectando)")
+  |> should.be_true
+}
+
+pub fn parear_com_whatsapp_desconectado_mas_logado_pede_codigo_test() {
+  let ponte =
+    PontePorta(
+      ..portas_fake.ponte_com_status(StatusPonte(conectado: False, logado: True)),
+      pedir_codigo_pareamento: fn(telefone) {
+        telefone |> should.equal("5531999990000")
+        Ok("WXYZ-5678")
+      },
+    )
+  executar_como_admin("parear", "5531999990000", ponte)
+  |> string.contains("WXYZ-5678")
+  |> should.be_true
+}
+
 pub fn parear_com_whatsapp_conectado_nao_pede_codigo_test() {
   let ponte =
     PontePorta(

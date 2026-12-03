@@ -40,15 +40,20 @@ pub fn url_ponte() -> String {
   ler_env_ou("WHATSMEOW_URL", url_ponte_padrao)
 }
 
-/// Roda `tarefa` num processo próprio, sem vínculo com quem chamou: uma
-/// falha nela não derruba o chamador.
-/// Reserva uma vaga num contador global `nome` limitado a `maximo`. Devolve
-/// False se não couber; quem reservou devolve a vaga com `liberar_vaga`.
+/// Semáforo isolado por instância para controle de concorrência/vagas.
+pub type Vagas
+
+/// Cria um contador isolado com limite `maximo`.
+@external(erlang, "amelie_ffi", "criar_vagas")
+pub fn criar_vagas(maximo: Int) -> Vagas
+
+/// Reserva uma vaga se ainda couber no limite; quem reservou devolve com
+/// `liberar_vaga`.
 @external(erlang, "amelie_ffi", "reservar_vaga")
-pub fn reservar_vaga(nome: String, maximo: Int) -> Bool
+pub fn reservar_vaga(vagas: Vagas) -> Bool
 
 @external(erlang, "amelie_ffi", "liberar_vaga")
-pub fn liberar_vaga(nome: String) -> Nil
+pub fn liberar_vaga(vagas: Vagas) -> Nil
 
 pub fn disparar(tarefa: fn() -> a) -> Nil {
   process.spawn_unlinked(tarefa)

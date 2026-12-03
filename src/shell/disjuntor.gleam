@@ -8,6 +8,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
+import shell/ator_vivo
 import shell/sistema
 
 pub const limite_falhas_padrao = 5
@@ -286,28 +287,22 @@ pub fn ao_falhar(estado: Estado, config: Config) -> Estado {
 /// Verifica se o CB permite execução (False = bloqueado).
 /// Em caso de timeout ou indisponibilidade temporária do actor, não bloqueia por padrão.
 pub fn pode_executar(cb: Subject(Mensagem)) -> Bool {
-  let reply = process.new_subject()
-  process.send(cb, Verificar(reply))
-  case process.receive(reply, 1000) {
-    Ok(pode) -> pode
-    Error(_) -> True
-  }
+  ator_vivo.chamar(cb, 1000, Verificar)
+  |> result.unwrap(True)
 }
 
 /// Obtém o estado atual do CB para inspeção e testes.
 pub fn obter_estado(cb: Subject(Mensagem)) -> Estado {
-  let reply = process.new_subject()
-  process.send(cb, ObterEstado(reply))
-  case process.receive(reply, 1000) {
-    Ok(estado) -> estado
-    Error(_) -> Fechado(0)
-  }
+  ator_vivo.chamar(cb, 1000, ObterEstado)
+  |> result.unwrap(Fechado(0))
 }
 
 pub fn registrar_sucesso(cb: Subject(Mensagem)) -> Nil {
-  process.send(cb, Sucesso)
+  let _ = ator_vivo.enviar(cb, Sucesso)
+  Nil
 }
 
 pub fn registrar_falha(cb: Subject(Mensagem)) -> Nil {
-  process.send(cb, Falha)
+  let _ = ator_vivo.enviar(cb, Falha)
+  Nil
 }

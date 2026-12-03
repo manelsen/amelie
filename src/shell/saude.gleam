@@ -13,6 +13,16 @@ pub fn detalhada(
   ponte: PontePorta,
   telegram_ativo: Bool,
 ) -> #(Int, String) {
+  detalhada_com_poller(armazenamento, ponte, telegram_ativo, True)
+}
+
+/// Healthcheck detalhado incluindo verificação de vida do poller do Telegram.
+pub fn detalhada_com_poller(
+  armazenamento: ArmazenamentoPorta,
+  ponte: PontePorta,
+  telegram_ativo: Bool,
+  poller_saudavel: Bool,
+) -> #(Int, String) {
   let #(sqlite_status, sqlite_ok) = case armazenamento.verificar() {
     Ok(Nil) -> #("ok", True)
     Error(mensagem) -> #(mensagem, False)
@@ -20,26 +30,31 @@ pub fn detalhada(
 
   let #(wa_status, wa_connected, wa_logged_in) = case ponte.checar_status() {
     Ok(StatusPonte(conectado, logado)) -> {
-      let st = case logado {
-        True -> "ok"
-        False -> "unauthenticated"
+      let st = case conectado, logado {
+        True, True -> "ok"
+        False, True -> "disconnected"
+        _, False -> "unauthenticated"
       }
       #(st, conectado, logado)
     }
     Error(_) -> #("unreachable", False, False)
   }
 
+  let wa_ok = wa_connected && wa_logged_in
+  let tg_status = case telegram_ativo, poller_saudavel {
+    True, False -> "down"
+    _, _ -> "ok"
+  }
+  let tg_ok = !telegram_ativo || poller_saudavel
+
   let mem_total = metricas.memoria_total_mb()
   let mem_proc = metricas.memoria_processos_mb()
   let proc_count = metricas.contagem_processos()
 
-  let overall_status = case sqlite_ok {
-    False -> "error"
-    True ->
-      case wa_logged_in {
-        True -> "ok"
-        False -> "degraded"
-      }
+  let overall_status = case sqlite_ok, wa_ok && tg_ok {
+    False, _ -> "error"
+    True, True -> "ok"
+    True, False -> "degraded"
   }
 
   let http_code = case sqlite_ok {
@@ -68,7 +83,7 @@ pub fn detalhada(
       #(
         "telegram",
         json.object([
-          #("status", json.string("ok")),
+          #("status", json.string(tg_status)),
           #("enabled", json.bool(telegram_ativo)),
         ]),
       ),
@@ -97,11 +112,11 @@ pub fn publica(
     Ok(Nil) -> True
     Error(_) -> False
   }
-  let wa_logado = case ponte.checar_status() {
-    Ok(StatusPonte(_, logado)) -> logado
-    Error(_) -> False
+  let wa_ok = case ponte.checar_status() {
+    Ok(StatusPonte(True, True)) -> True
+    _ -> False
   }
-  let #(codigo, status) = case sqlite_ok, wa_logado {
+  let #(codigo, status) = case sqlite_ok, wa_ok {
     False, _ -> #(503, "error")
     True, True -> #(200, "ok")
     True, False -> #(200, "degraded")

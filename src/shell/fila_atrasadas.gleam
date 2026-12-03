@@ -12,6 +12,7 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import logging
+import shell/ator_vivo
 import shell/tarefa_isolada
 
 pub type FilaAtrasadas =
@@ -42,16 +43,7 @@ pub fn iniciar_actor(
   name: Option(process.Name(Mensagem)),
   tempo_maximo_ms: Int,
 ) -> Result(actor.Started(FilaAtrasadas), actor.StartError) {
-  let builder =
-    actor.new(tempo_maximo_ms)
-    |> actor.on_message(tratar)
-
-  let builder = case name {
-    Some(n) -> actor.named(builder, n)
-    None -> builder
-  }
-
-  actor.start(builder)
+  ator_vivo.iniciar_ator(tempo_maximo_ms, tratar, name)
 }
 
 pub fn supervisionado(
@@ -61,7 +53,14 @@ pub fn supervisionado(
 }
 
 pub fn enfileirar(fila: FilaAtrasadas, tarefa: fn() -> Nil) -> Nil {
-  process.send(fila, Processar(tarefa))
+  case ator_vivo.enviar(fila, Processar(tarefa)) {
+    True -> Nil
+    False ->
+      logging.log(
+        logging.Warning,
+        "FilaAtrasadas: ator indisponível; tarefa atrasada descartada",
+      )
+  }
 }
 
 fn tratar(tempo_maximo_ms: Int, msg: Mensagem) -> actor.Next(Int, Mensagem) {

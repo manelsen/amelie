@@ -5,7 +5,6 @@
 import core/anti_spam
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Conteudo}
-import gleam/bool
 import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/option.{type Option, None, Some}
@@ -70,19 +69,11 @@ pub fn iniciar_actor(
   name: Option(process.Name(MensagemAntiSpam)),
   admin_chat_id: Option(IdChat),
 ) -> Result(actor.Started(AntiSpam), actor.StartError) {
-  let builder =
-    actor.new(Estado(
-      dados: anti_spam.novo_estado(),
-      admin_chat_id: admin_chat_id,
-    ))
-    |> actor.on_message(tratar)
-
-  let builder = case name {
-    Some(n) -> actor.named(builder, n)
-    None -> builder
-  }
-
-  actor.start(builder)
+  ator_vivo.iniciar_ator(
+    Estado(dados: anti_spam.novo_estado(), admin_chat_id: admin_chat_id),
+    tratar,
+    name,
+  )
 }
 
 pub fn supervisionado(
@@ -237,10 +228,7 @@ fn chamar(
   actor: AntiSpam,
   montar: fn(Subject(r)) -> MensagemAntiSpam,
 ) -> Result(r, Nil) {
-  let resposta = process.new_subject()
-  let enviado = ator_vivo.enviar(actor, montar(resposta))
-  use <- bool.guard(!enviado, Error(Nil))
-  process.receive(resposta, tempo_resposta_ms)
+  ator_vivo.chamar(actor, tempo_resposta_ms, montar)
 }
 
 fn registrar_sem_resposta(
