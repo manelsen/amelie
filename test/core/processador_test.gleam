@@ -340,3 +340,22 @@ pub fn processar_url_preserva_parenteses_com_par_test() {
   url_extraida("(ver https://pt.wikipedia.org/wiki/Mercúrio_(planeta))")
   |> should.equal("https://pt.wikipedia.org/wiki/Mercúrio_(planeta)")
 }
+
+pub fn boas_vindas_nao_sugere_link_de_video_desativado_test() {
+  let msg = fixtures.mensagem_texto("Oi")
+  let assert Ok([EnviarResposta(_, corpo)]) =
+    processador.processar(msg, fixtures.config_padrao(), [])
+  string.contains(corpo, "link de vídeo") |> should.be_false
+}
+
+pub fn tem_midia_no_historico_reconhece_documento_e_sticker_da_ia_test() {
+  processador.tem_midia_no_historico([
+    mensagem.TurnoAssistente("Descrição do documento: boleto pago."),
+  ])
+  |> should.be_true
+
+  processador.tem_midia_no_historico([
+    mensagem.TurnoAssistente("Audiodescrição do sticker: gato surpreso."),
+  ])
+  |> should.be_true
+}

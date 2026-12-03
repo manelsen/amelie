@@ -3,13 +3,12 @@
 //// `telegram_webhook` para o WhatsApp.
 
 import dominio/id_chat.{type IdChat}
-import dominio/mensagem.{Mensagem, Texto}
+import dominio/mensagem.{Mensagem}
 import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option
 import gleam/result
-import gleam/string
 import portas/ponte_porta.{
   type EventoPonte, type Webhook, CodigoPareamentoGerado, Webhook, WhatsappCaiu,
   WhatsappVoltou,
@@ -43,33 +42,38 @@ fn validar_webhook(webhook: Webhook) -> Result(Webhook, Nil) {
   }
 }
 
+fn texto_ou_vazio() -> decode.Decoder(String) {
+  decode.optional(decode.string)
+  |> decode.map(option.unwrap(_, ""))
+}
+
 fn mensagem_decoder() -> decode.Decoder(Webhook) {
   use chat_id <- decode.field("chat_id", jid_decoder())
   use from <- decode.field("from", jid_decoder())
   use message_id <- decode.optional_field(
     "message_id",
     option.None,
-    decode.string |> decode.map(option.Some),
+    decode.optional(decode.string),
   )
-  use text <- decode.optional_field("text", "", decode.string)
+  use text <- decode.optional_field("text", "", texto_ou_vazio())
   use ts <- decode.field("ts", decode.int)
   use em_grupo <- decode.field("em_grupo", decode.bool)
   use nome_grupo <- decode.optional_field(
     "nome_grupo",
     option.None,
-    decode.string |> decode.map(option.Some),
+    decode.optional(decode.string),
   )
   use menciona <- decode.optional_field("menciona_bot", False, decode.bool)
   use caption <- decode.optional_field(
     "legenda",
     option.None,
-    decode.string |> decode.map(option.Some),
+    decode.optional(decode.string),
   )
 
-  use tipo <- decode.optional_field("tipo", "texto", decode.string)
-  use mime <- decode.optional_field("mime", "", decode.string)
-  use dados <- decode.optional_field("dados", "", decode.string)
-  use caminho <- decode.optional_field("caminho_temp", "", decode.string)
+  use tipo <- decode.optional_field("tipo", "texto", texto_ou_vazio())
+  use mime <- decode.optional_field("mime", "", texto_ou_vazio())
+  use dados <- decode.optional_field("dados", "", texto_ou_vazio())
+  use caminho <- decode.optional_field("caminho_temp", "", texto_ou_vazio())
 
   let #(corpo, arquivo) = parsear_corpo(tipo, text, mime, dados, caminho)
   let msg =
@@ -129,19 +133,7 @@ fn parsear_corpo(
       mensagem.MidiaIndisponivel(mensagem: text),
       option.None,
     )
-    _ -> {
-      let corpo = case string.trim(text) {
-        "." <> rest -> {
-          case string.split_once(rest, " ") {
-            Ok(#(nome, args)) ->
-              mensagem.Comando(string.lowercase(nome), string.trim(args))
-            Error(_) -> mensagem.Comando(string.lowercase(rest), "")
-          }
-        }
-        _ -> Texto(text)
-      }
-      #(corpo, option.None)
-    }
+    _ -> #(mensagem.parsear_texto_ou_comando(text), option.None)
   }
 }
 
@@ -152,13 +144,19 @@ pub fn decodificar_evento(body: BitArray) -> Result(EventoPonte, Nil) {
   )
   let decoder = {
     use evento <- decode.field("evento", decode.string)
-    use phone <- decode.optional_field("phone", "", decode.string)
-    use code <- decode.optional_field("code", "", decode.string)
-    use motivo <- decode.optional_field("motivo", "Desconectado", decode.string)
+    use phone <- decode.optional_field("phone", "", texto_ou_vazio())
+    use code <- decode.optional_field("code", "", texto_ou_vazio())
+    use motivo <- decode.optional_field(
+      "motivo",
+      "Desconectado",
+      decode.optional(decode.string)
+        |> decode.map(option.unwrap(_, "Desconectado")),
+    )
     case evento {
       "pairing_code" -> decode.success(CodigoPareamentoGerado(phone, code))
       "whatsapp_up" -> decode.success(WhatsappVoltou)
-      _ -> decode.success(WhatsappCaiu(motivo))
+      "whatsapp_down" -> decode.success(WhatsappCaiu(motivo))
+      _ -> decode.failure(WhatsappVoltou, "EventoPonte")
     }
   }
   json.parse(s, decoder)

@@ -1,5 +1,6 @@
 // Funções puras de validação. Sem efeitos.
 
+import core/comando/catalogo.{type ComandoReconhecido}
 import dominio/erro.{type Erro}
 import dominio/id_chat
 import dominio/mensagem.{type Mensagem}
@@ -14,21 +15,22 @@ pub fn validar_texto(body: String) -> Result(String, Erro) {
   }
 }
 
-const comandos_conhecidos = [
-  "ajuda", "start", "reset", "audio", "imagem", "video", "doc", "legenda",
-  "longo", "curto", "cego", "modelo", "parear", "status", "reset_whatsapp",
-  "resumo", "snapshot", "compactar", "unban", "desbloquear", "spammers",
-  "bloqueados",
-]
-
 pub fn parsear_comando(body: String) -> Result(#(String, String), Erro) {
   case string.trim(body) {
     "." <> rest | "/" <> rest -> {
       let rest = string.trim(rest)
-      case string.split_once(rest, " ") {
-        Ok(#(nome, args)) ->
-          Ok(#(normalizar_nome_comando(nome), string.trim(args)))
-        Error(_) -> Ok(#(normalizar_nome_comando(rest), ""))
+      let #(nome_bruto, args) = case string.split_once(rest, " ") {
+        Ok(#(n, a)) -> #(n, string.trim(a))
+        Error(_) -> #(rest, "")
+      }
+      let nome_sem_bot = case string.split_once(nome_bruto, "@") {
+        Ok(#(n, _)) -> n
+        Error(_) -> nome_bruto
+      }
+      let nome = normalizar_nome_comando(nome_sem_bot)
+      case nome {
+        "" -> Error(erro.ErroValidacao("body", "não é um comando"))
+        _ -> Ok(#(nome, args))
       }
     }
     trimmed -> parsear_comando_sem_ponto(trimmed)
@@ -43,29 +45,32 @@ pub fn parsear_comando_sem_ponto(
     Error(_) -> #(body, "")
   }
   let nome = normalizar_nome_comando(primeira)
-  case
-    list.contains(comandos_conhecidos, nome)
-    && argumento_sem_ponto_valido(nome, resto)
-  {
-    True -> Ok(#(nome, resto))
-    False -> Error(erro.ErroValidacao("body", "não é um comando"))
+  case catalogo.identificar(nome) {
+    Ok(cmd) ->
+      case argumento_sem_ponto_valido(cmd, nome, resto) {
+        True -> Ok(#(nome, resto))
+        False -> Error(erro.ErroValidacao("body", "não é um comando"))
+      }
+    Error(Nil) -> Error(erro.ErroValidacao("body", "não é um comando"))
   }
 }
 
 /// Sem ponto, só a mensagem inteira vira comando: o nome sozinho ou o nome
 /// com um argumento que ele aceita. "Reset minha conversa" ou "imagem bonita"
 /// são frases para a IA, não comandos.
-fn argumento_sem_ponto_valido(nome: String, args: String) -> Bool {
+fn argumento_sem_ponto_valido(
+  cmd: ComandoReconhecido,
+  nome: String,
+  args: String,
+) -> Bool {
   let um_token = args != "" && !string.contains(args, " ")
-  case nome, string.lowercase(args) {
+  case cmd, string.lowercase(args) {
+    catalogo.CmdParear, "" -> nome != "whatsapp"
     _, "" -> True
-    "audio", "on" | "audio", "off" -> True
-    "imagem", "on" | "imagem", "off" -> True
-    "video", "on" | "video", "off" -> True
-    "doc", "on" | "doc", "off" -> True
-    "modelo", a -> um_token && string.contains(a, "/")
-    "parear", a | "reset_whatsapp", a -> e_telefone(a)
-    "unban", a | "desbloquear", a -> um_token || e_telefone(a)
+    catalogo.CmdToggle(_), "on" | catalogo.CmdToggle(_), "off" -> True
+    catalogo.CmdModelo, a -> um_token && string.contains(a, "/")
+    catalogo.CmdParear, a | catalogo.CmdResetWhatsapp, a -> e_telefone(a)
+    catalogo.CmdDesbloquear, a -> um_token || e_telefone(a)
     _, _ -> False
   }
 }

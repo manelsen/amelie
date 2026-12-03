@@ -1,10 +1,16 @@
 import adaptadores/telegram_http
 import dominio/erro
+import dominio/id_chat
+import gleam/bytes_tree
 import gleam/erlang/process
+import gleam/http/response
+import gleam/int
 import gleam/json
 import gleam/list
 import gleam/string
 import gleeunit/should
+import mist
+import portas/telegram_porta
 import shell/fila_offline
 
 pub fn normalizar_id_remove_prefixo_tg_test() {
@@ -218,4 +224,35 @@ pub fn so_a_primeira_parte_cita_a_mensagem_test() {
   |> json.object
   |> json.to_string
   |> should.equal("{\"chat_id\":\"1\",\"text\":\"b\"}")
+}
+
+pub fn criar_e_criar_api_fazem_trim_do_bot_token_test() {
+  let caminhos = process.new_subject()
+  let porta = process.new_subject()
+  let assert Ok(_) =
+    mist.new(fn(req) {
+      process.send(caminhos, req.path)
+      response.new(200)
+      |> response.set_header("content-type", "application/json")
+      |> response.set_body(mist.Bytes(bytes_tree.from_string("{\"ok\":true}")))
+    })
+    |> mist.port(0)
+    |> mist.bind("127.0.0.1")
+    |> mist.after_start(fn(numero, _, _) { process.send(porta, numero) })
+    |> mist.start
+  let assert Ok(numero) = process.receive(porta, 2000)
+  let base = "http://127.0.0.1:" <> int.to_string(numero)
+
+  let mensageiro = telegram_http.criar_com_base(base, "  tok123 \n")
+  let api = telegram_http.criar_api_com_base(base, "\t tok123  ")
+
+  let chat = id_chat.telegram(42)
+  mensageiro.enviar(chat, "oi") |> should.be_ok
+  process.receive(caminhos, 1000)
+  |> should.equal(Ok("/bottok123/sendMessage"))
+
+  api.sinalizar(chat, telegram_porta.Digitando)
+  |> should.be_ok
+  process.receive(caminhos, 1000)
+  |> should.equal(Ok("/bottok123/sendChatAction"))
 }

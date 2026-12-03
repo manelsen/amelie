@@ -1,5 +1,6 @@
 import dominio/id_chat.{type IdChat}
 import gleam/option.{type Option}
+import gleam/string
 
 pub type Mensagem {
   Mensagem(
@@ -47,5 +48,30 @@ pub fn e_midia(msg: Mensagem) -> Bool {
   case msg.corpo {
     Imagem(..) | Audio(..) | Video(..) | Documento(..) | Sticker(..) -> True
     _ -> False
+  }
+}
+
+/// Extrai comando iniciado por `.` ou `/` (com suporte a `@botname`) ou
+/// devolve `Texto` com espaços das bordas removidos.
+pub fn parsear_texto_ou_comando(raw_text: String) -> Conteudo {
+  let trimmed = string.trim(raw_text)
+  case trimmed {
+    "/" <> rest | "." <> rest -> {
+      let rest = string.trim(rest)
+      let #(nome, args) = case string.split_once(rest, " ") {
+        Ok(#(n, a)) -> #(n, string.trim(a))
+        Error(_) -> #(rest, "")
+      }
+      // Remove @botname de comandos como "/start@AmelieBot"
+      let nome_limpo = case string.split_once(nome, "@") {
+        Ok(#(n, _)) -> n
+        Error(_) -> nome
+      }
+      case nome_limpo {
+        "" -> Texto(trimmed)
+        _ -> Comando(string.lowercase(nome_limpo), args)
+      }
+    }
+    _ -> Texto(trimmed)
   }
 }

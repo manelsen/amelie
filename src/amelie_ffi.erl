@@ -179,9 +179,9 @@ contagem_processos() ->
 
 %% Garante que aplicações de rede (inets, ssl) estejam iniciadas no nó BEAM.
 ensure_applications_started() ->
-    _ = inets:start(),
-    _ = ssl:start(),
-    ok.
+    {ok, _} = application:ensure_all_started(inets),
+    {ok, _} = application:ensure_all_started(ssl),
+    nil.
 
 %% Faz upload multipart de arquivo para a Gemini File API.
 %% Retorna {ok, ResponseBody} | {error, Reason}.
@@ -252,9 +252,20 @@ safe_mime(_) ->
 %% Lê variável de ambiente.
 %% Retorna {ok, Binary} | {error, nil} — Result(String, Nil) no Gleam.
 get_env(Name) ->
-    case os:getenv(binary_to_list(Name)) of
+    NameChars = unicode:characters_to_list(Name, utf8),
+    case os:getenv(NameChars) of
         false -> {error, nil};
-        Value -> {ok, list_to_binary(Value)}
+        Value ->
+            case file:native_name_encoding() of
+                utf8 ->
+                    {ok, unicode:characters_to_binary(Value, utf8)};
+                latin1 ->
+                    Raw = list_to_binary(Value),
+                    case unicode:characters_to_binary(Raw, utf8) of
+                        Bin when is_binary(Bin) -> {ok, Bin};
+                        _ -> {ok, unicode:characters_to_binary(Raw, latin1)}
+                    end
+            end
     end.
 
 %% Remove timestamps MM:SS ou HH:MM:SS (com espaço opcional ao redor).

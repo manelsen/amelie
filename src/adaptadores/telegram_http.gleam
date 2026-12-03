@@ -27,24 +27,38 @@ import portas/telegram_porta.{
 const base_url = "https://api.telegram.org"
 
 pub fn criar(bot_token: String) -> MensageiroPorta {
+  criar_com_base(base_url, bot_token)
+}
+
+pub fn criar_com_base(base: String, bot_token: String) -> MensageiroPorta {
+  let bot_token = string.trim(bot_token)
   MensageiroPorta(
-    enviar: fn(chat_id, texto) { enviar_mensagem(bot_token, chat_id, texto) },
+    enviar: fn(chat_id, texto) {
+      enviar_mensagem_base(base, bot_token, chat_id, texto)
+    },
     enviar_citando: fn(chat_id, quoted_id, _quoted_sender, texto) {
-      enviar_citando(bot_token, chat_id, quoted_id, texto)
+      enviar_citando_base(base, bot_token, chat_id, quoted_id, texto)
     },
     reagir: fn(chat_id, message_id, _sender, emoji) {
-      reagir(bot_token, chat_id, message_id, emoji)
+      reagir_base(base, bot_token, chat_id, message_id, emoji)
     },
   )
 }
 
 pub fn criar_api(bot_token: String) -> TelegramPorta {
+  criar_api_com_base(base_url, bot_token)
+}
+
+pub fn criar_api_com_base(base: String, bot_token: String) -> TelegramPorta {
+  let bot_token = string.trim(bot_token)
   TelegramPorta(
-    obter_updates: fn(offset) { obter_updates(bot_token, offset) },
+    obter_updates: fn(offset) { obter_updates_base(base, bot_token, offset) },
     sinalizar: fn(chat_id, acao) {
-      enviar_acao_chat(bot_token, chat_id, nome_acao(acao))
+      enviar_acao_chat_base(base, bot_token, chat_id, nome_acao(acao))
     },
-    baixar_arquivo: fn(file_id) { baixar_arquivo(bot_token, file_id) },
+    baixar_arquivo: fn(file_id) {
+      baixar_arquivo_base(base, bot_token, file_id)
+    },
   )
 }
 
@@ -65,8 +79,16 @@ fn nome_acao(acao: AcaoChat) -> String {
 
 /// Espera até 25 s por updates a partir de `offset`.
 pub fn obter_updates(bot_token: String, offset: Int) -> RespostaPolling {
+  obter_updates_base(base_url, string.trim(bot_token), offset)
+}
+
+fn obter_updates_base(
+  base: String,
+  bot_token: String,
+  offset: Int,
+) -> RespostaPolling {
   let url =
-    base_url
+    base
     <> "/bot"
     <> bot_token
     <> "/getUpdates?timeout=25&offset="
@@ -114,10 +136,22 @@ pub fn baixar_arquivo(
   bot_token: String,
   file_id: String,
 ) -> Result(BitArray, Erro) {
+  baixar_arquivo_base(base_url, string.trim(bot_token), file_id)
+}
+
+fn baixar_arquivo_base(
+  base: String,
+  bot_token: String,
+  file_id: String,
+) -> Result(BitArray, Erro) {
   // 1. Chama getFile para obter file_path
-  use file_path <- result.try(obter_caminho_arquivo(bot_token, file_id))
+  use file_path <- result.try(obter_caminho_arquivo_base(
+    base,
+    bot_token,
+    file_id,
+  ))
   // 2. Baixa o arquivo
-  let url = base_url <> "/file/bot" <> bot_token <> "/" <> file_path
+  let url = base <> "/file/bot" <> bot_token <> "/" <> file_path
   use req <- result.try(
     request.to(url)
     |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),
@@ -166,6 +200,15 @@ pub fn enviar_acao_chat(
   chat_id: IdChat,
   action: String,
 ) -> Result(Nil, Erro) {
+  enviar_acao_chat_base(base_url, string.trim(bot_token), chat_id, action)
+}
+
+fn enviar_acao_chat_base(
+  base: String,
+  bot_token: String,
+  chat_id: IdChat,
+  action: String,
+) -> Result(Nil, Erro) {
   use target_id <- result.try(destino(chat_id))
   let body =
     json.object([
@@ -173,7 +216,7 @@ pub fn enviar_acao_chat(
       #("action", json.string(action)),
     ])
     |> json.to_string
-  post(bot_token, "/sendChatAction", body)
+  post_base(base, bot_token, "/sendChatAction", body)
 }
 
 pub fn enviar_mensagem(
@@ -181,11 +224,21 @@ pub fn enviar_mensagem(
   chat_id: IdChat,
   texto: String,
 ) -> Result(Nil, Erro) {
-  use target_id <- result.try(destino(chat_id))
-  enviar_em_partes(bot_token, target_id, texto, [])
+  enviar_mensagem_base(base_url, string.trim(bot_token), chat_id, texto)
 }
 
-fn enviar_citando(
+fn enviar_mensagem_base(
+  base: String,
+  bot_token: String,
+  chat_id: IdChat,
+  texto: String,
+) -> Result(Nil, Erro) {
+  use target_id <- result.try(destino(chat_id))
+  enviar_em_partes_base(base, bot_token, target_id, texto, [])
+}
+
+fn enviar_citando_base(
+  base: String,
   bot_token: String,
   chat_id: IdChat,
   quoted_id: String,
@@ -193,14 +246,15 @@ fn enviar_citando(
 ) -> Result(Nil, Erro) {
   use target_id <- result.try(destino(chat_id))
   let reply_id = int.parse(normalizar_id(quoted_id)) |> result.unwrap(0)
-  enviar_em_partes(bot_token, target_id, texto, [
+  enviar_em_partes_base(base, bot_token, target_id, texto, [
     #("reply_to_message_id", json.int(reply_id)),
   ])
 }
 
 /// O Telegram recusa mensagens acima de 4096 caracteres. A resposta longa
 /// sai em partes; só a primeira cita a mensagem original.
-fn enviar_em_partes(
+fn enviar_em_partes_base(
+  base: String,
   bot_token: String,
   target_id: String,
   texto: String,
@@ -210,7 +264,7 @@ fn enviar_em_partes(
   |> enviar_partes(
     fn(parte, i) {
       let campos = campos_parte(target_id, _, i, extras_primeira)
-      enviar_texto(bot_token, parte, campos)
+      enviar_texto_base(base, bot_token, parte, campos)
     },
     process.sleep,
   )
@@ -312,12 +366,14 @@ pub fn corpo_mensagem(
 
 /// Envia com formatação HTML. Se o Telegram recusar (400), reenvia o texto
 /// original sem `parse_mode`.
-fn enviar_texto(
+fn enviar_texto_base(
+  base: String,
   bot_token: String,
   parte: String,
   campos: fn(String) -> List(#(String, json.Json)),
 ) -> Result(Nil, Erro) {
-  use resp <- result.try(enviar_post(
+  use resp <- result.try(enviar_post_base(
+    base,
     bot_token,
     "/sendMessage",
     corpo_mensagem(campos(para_html(parte)), True),
@@ -328,7 +384,12 @@ fn enviar_texto(
         logging.Info,
         "Telegram recusou formatação; reenviando sem formatação: " <> resp.body,
       )
-      post(bot_token, "/sendMessage", corpo_mensagem(campos(parte), False))
+      post_base(
+        base,
+        bot_token,
+        "/sendMessage",
+        corpo_mensagem(campos(parte), False),
+      )
     }
     _ -> checar_resposta("/sendMessage", resp)
   }
@@ -578,7 +639,8 @@ pub fn mapear_emoji_telegram(emoji: String) -> String {
   }
 }
 
-fn reagir(
+fn reagir_base(
+  base: String,
   bot_token: String,
   chat_id: IdChat,
   message_id: String,
@@ -603,7 +665,7 @@ fn reagir(
     ])
     |> json.to_string
   // Envia reação para a Bot API do Telegram
-  let res = post(bot_token, "/setMessageReaction", body)
+  let res = post_base(base, bot_token, "/setMessageReaction", body)
   case res {
     Ok(_) -> {
       logging.log(
@@ -634,14 +696,15 @@ fn reagir(
   }
 }
 
-fn obter_caminho_arquivo(
+fn obter_caminho_arquivo_base(
+  base: String,
   bot_token: String,
   file_id: String,
 ) -> Result(String, Erro) {
   let body =
     json.object([#("file_id", json.string(file_id))])
     |> json.to_string
-  let url = base_url <> "/bot" <> bot_token <> "/getFile"
+  let url = base <> "/bot" <> bot_token <> "/getFile"
   use req <- result.try(
     request.to(url)
     |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),
@@ -684,17 +747,23 @@ fn obter_caminho_arquivo(
   }
 }
 
-fn post(bot_token: String, method: String, body: String) -> Result(Nil, Erro) {
-  use resp <- result.try(enviar_post(bot_token, method, body))
+fn post_base(
+  base: String,
+  bot_token: String,
+  method: String,
+  body: String,
+) -> Result(Nil, Erro) {
+  use resp <- result.try(enviar_post_base(base, bot_token, method, body))
   checar_resposta(method, resp)
 }
 
-fn enviar_post(
+fn enviar_post_base(
+  base: String,
   bot_token: String,
   method: String,
   body: String,
 ) -> Result(response.Response(String), Erro) {
-  let url = base_url <> "/bot" <> bot_token <> method
+  let url = base <> "/bot" <> bot_token <> method
   use req <- result.try(
     request.to(url)
     |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),

@@ -1,5 +1,11 @@
 // Despacha comandos. Puro — retorna Acao, não executa efeitos.
 
+import core/comando/catalogo.{
+  type RecursoToggle, CmdAjuda, CmdCego, CmdDesbloquear, CmdModelo, CmdModo,
+  CmdParear, CmdReset, CmdResetWhatsapp, CmdResumo, CmdSpammers, CmdStatus,
+  CmdToggle, RecursoAudio, RecursoDoc, RecursoImagem, RecursoLegenda,
+  RecursoVideo,
+}
 import core/validacao
 import dominio/acao.{
   type Acao, AlterarModelo, ConsultarSpammers, ConsultarStatus, DesbloquearChat,
@@ -17,29 +23,22 @@ pub fn executar(
   args: String,
   config: Config,
 ) -> Result(List(Acao), Erro) {
-  case validacao.normalizar_nome_comando(nome) {
-    "ajuda" | "start" -> Ok(ajuda(config))
-    "reset" -> Ok(reset(config))
-    "resumo" | "snapshot" | "compactar" ->
-      Ok([SnapshotHistorico(config.chat_id)])
-    "audio" -> toggle("audio", args, config)
-    "imagem" -> toggle("imagem", args, config)
-    "video" -> toggle("video", args, config)
-    "doc" -> toggle("doc", args, config)
-    "legenda" -> toggle("legenda", args, config)
-    "longo" -> Ok(modo_descricao_cmd(Longo, config))
-    "curto" -> Ok(modo_descricao_cmd(Curto, config))
-    "cego" -> Ok(cego_cmd(config))
-    "modelo" -> Ok(modelo_cmd(args, config))
-    "parear" | "pair" | "whatsapp" ->
-      Ok([SolicitarPareamento(config.chat_id, args)])
-    "status" -> Ok([ConsultarStatus(config.chat_id)])
-    "reset_whatsapp" | "reset-whatsapp" ->
-      Ok([ResetarWhatsApp(config.chat_id, args)])
-    "unban" | "desbloquear" ->
+  let normalizado = validacao.normalizar_nome_comando(nome)
+  case catalogo.identificar(normalizado) {
+    Ok(CmdAjuda) -> Ok(ajuda(config))
+    Ok(CmdReset) -> Ok(reset(config))
+    Ok(CmdResumo) -> Ok([SnapshotHistorico(config.chat_id)])
+    Ok(CmdToggle(recurso)) -> toggle(recurso, args, config)
+    Ok(CmdModo(modo)) -> Ok(modo_descricao_cmd(modo, config))
+    Ok(CmdCego) -> Ok(cego_cmd(config))
+    Ok(CmdModelo) -> Ok(modelo_cmd(args, config))
+    Ok(CmdParear) -> Ok([SolicitarPareamento(config.chat_id, args)])
+    Ok(CmdStatus) -> Ok([ConsultarStatus(config.chat_id)])
+    Ok(CmdResetWhatsapp) -> Ok([ResetarWhatsApp(config.chat_id, args)])
+    Ok(CmdDesbloquear) ->
       Ok([DesbloquearChat(config.chat_id, string.trim(args))])
-    "spammers" | "bloqueados" -> Ok([ConsultarSpammers(config.chat_id)])
-    outro -> Error(erro.ErroComandoDesconhecido(outro))
+    Ok(CmdSpammers) -> Ok([ConsultarSpammers(config.chat_id)])
+    Error(Nil) -> Error(erro.ErroComandoDesconhecido(normalizado))
   }
 }
 
@@ -110,7 +109,7 @@ fn reset(cfg: Config) -> List(Acao) {
 }
 
 fn toggle(
-  recurso: String,
+  recurso: RecursoToggle,
   args: String,
   cfg: Config,
 ) -> Result(List(Acao), Erro) {
@@ -139,7 +138,7 @@ fn toggle(
     }
     outro ->
       Error(erro.ErroValidacao(
-        recurso,
+        nome_recurso(recurso),
         "valor inválido: " <> outro <> ". Use on ou off.",
       ))
   }
@@ -178,33 +177,41 @@ fn cego_cmd(cfg: Config) -> List(Acao) {
   }
 }
 
-fn aplicar_toggle(recurso: String, valor: Bool, cfg: Config) -> Config {
+fn nome_recurso(recurso: RecursoToggle) -> String {
   case recurso {
-    "audio" -> Config(..cfg, audio_ativo: valor)
-    "imagem" -> Config(..cfg, imagem_ativo: valor)
-    "video" -> Config(..cfg, video_ativo: valor)
-    "doc" -> Config(..cfg, doc_ativo: valor)
-    "legenda" -> Config(..cfg, legenda_ativo: valor)
-    _ -> cfg
+    RecursoAudio -> "audio"
+    RecursoImagem -> "imagem"
+    RecursoVideo -> "video"
+    RecursoDoc -> "doc"
+    RecursoLegenda -> "legenda"
   }
 }
 
-fn estado_recurso(recurso: String, cfg: Config) -> Bool {
+fn aplicar_toggle(recurso: RecursoToggle, valor: Bool, cfg: Config) -> Config {
   case recurso {
-    "audio" -> cfg.audio_ativo
-    "imagem" -> cfg.imagem_ativo
-    "video" -> cfg.video_ativo
-    "doc" -> cfg.doc_ativo
-    "legenda" -> cfg.legenda_ativo
-    _ -> False
+    RecursoAudio -> Config(..cfg, audio_ativo: valor)
+    RecursoImagem -> Config(..cfg, imagem_ativo: valor)
+    RecursoVideo -> Config(..cfg, video_ativo: valor)
+    RecursoDoc -> Config(..cfg, doc_ativo: valor)
+    RecursoLegenda -> Config(..cfg, legenda_ativo: valor)
   }
 }
 
-fn mensagem_toggle(recurso: String, ativo: Bool) -> String {
+fn estado_recurso(recurso: RecursoToggle, cfg: Config) -> Bool {
+  case recurso {
+    RecursoAudio -> cfg.audio_ativo
+    RecursoImagem -> cfg.imagem_ativo
+    RecursoVideo -> cfg.video_ativo
+    RecursoDoc -> cfg.doc_ativo
+    RecursoLegenda -> cfg.legenda_ativo
+  }
+}
+
+fn mensagem_toggle(recurso: RecursoToggle, ativo: Bool) -> String {
   case recurso, ativo {
-    "legenda", True -> "Legenda ativada."
-    "legenda", False -> "Legenda desativada."
-    _, True -> recurso <> " ativado."
-    _, False -> recurso <> " desativado."
+    RecursoLegenda, True -> "Legenda ativada."
+    RecursoLegenda, False -> "Legenda desativada."
+    _, True -> nome_recurso(recurso) <> " ativado."
+    _, False -> nome_recurso(recurso) <> " desativado."
   }
 }

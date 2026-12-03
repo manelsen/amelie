@@ -52,7 +52,7 @@ import logging
 // ---------------------------------------------------------------------------
 
 @external(erlang, "amelie_ffi", "ensure_applications_started")
-fn garantir_aplicacoes_iniciadas() -> Nil
+pub fn garantir_aplicacoes_iniciadas() -> Nil
 
 pub fn main() {
   dot_env.new()
@@ -67,7 +67,8 @@ pub fn main() {
 
   let gemini_api_key = sistema.ler_env_ou("GEMINI_API_KEY", "")
   let openrouter_api_key = sistema.ler_env_ou("OPENROUTER_API_KEY", "")
-  let telegram_bot_token = sistema.ler_env_ou("TELEGRAM_BOT_TOKEN", "")
+  let telegram_bot_token =
+    sistema.ler_env_ou("TELEGRAM_BOT_TOKEN", "") |> string.trim
   let telegram_secret_token = sistema.ler_env_ou("TELEGRAM_SECRET_TOKEN", "")
   let telegram_admin_chat_id = sistema.admin_chat_id()
 
@@ -171,14 +172,14 @@ pub fn main() {
     )
 
   // Uma TelegramPorta só, para o long polling e para o webhook.
-  let telegram_api = telegram_http.criar_api(string.trim(telegram_bot_token))
-  case string.trim(telegram_bot_token) {
+  let telegram_api = telegram_http.criar_api(telegram_bot_token)
+  case telegram_bot_token {
     "" -> Nil
     _ -> receptor_telegram.iniciar(telegram_api, portas, procs.fila_atrasadas)
   }
 
   let rotas =
-    Rotas(
+    criar_rotas(
       portas: portas,
       atrasadas: procs.fila_atrasadas,
       armazenamento: armazenamento_sqlite.criar(conn),
@@ -203,7 +204,7 @@ pub fn main() {
 // ---------------------------------------------------------------------------
 
 /// O que o roteador HTTP precisa, montado uma vez no `main`.
-type Rotas {
+pub opaque type Rotas {
   Rotas(
     portas: Portas,
     atrasadas: FilaAtrasadas,
@@ -216,7 +217,29 @@ type Rotas {
   )
 }
 
-fn tratar_requisicao(
+pub fn criar_rotas(
+  portas portas: Portas,
+  atrasadas atrasadas: FilaAtrasadas,
+  armazenamento armazenamento: ArmazenamentoPorta,
+  telegram_secret telegram_secret: String,
+  telegram_api telegram_api: TelegramPorta,
+  telegram_ativo telegram_ativo: Bool,
+  admin_avisos admin_avisos: Option(IdChat),
+  bridge_token bridge_token: String,
+) -> Rotas {
+  Rotas(
+    portas:,
+    atrasadas:,
+    armazenamento:,
+    telegram_secret:,
+    telegram_api:,
+    telegram_ativo:,
+    admin_avisos:,
+    bridge_token:,
+  )
+}
+
+pub fn tratar_requisicao(
   req: Request(Connection),
   rotas: Rotas,
 ) -> response.Response(ResponseData) {

@@ -1,6 +1,8 @@
 import adaptadores/whatsmeow_webhook
 import dominio/id_chat
+import dominio/mensagem.{Comando, Texto}
 import gleam/bit_array
+import gleam/option.{None}
 import gleeunit/should
 import portas/ponte_porta
 
@@ -51,4 +53,33 @@ pub fn evento_da_ponte_decodifica_os_tres_tipos_test() {
 pub fn evento_da_ponte_invalido_e_recusado_test() {
   whatsmeow_webhook.decodificar_evento(<<"{}":utf8>>) |> should.be_error
   whatsmeow_webhook.decodificar_evento(<<"não é json":utf8>>) |> should.be_error
+  whatsmeow_webhook.decodificar_evento(<<"{\"evento\":\"ping\"}":utf8>>)
+  |> should.be_error
+}
+
+pub fn webhook_whatsapp_tolera_campos_opcionais_null_test() {
+  let json =
+    "{\"chat_id\":\"5531999990000@s.whatsapp.net\",\"from\":\"5531999990000@s.whatsapp.net\",\"message_id\":null,\"nome_grupo\":null,\"legenda\":null,\"text\":\"  olá  \",\"ts\":1,\"em_grupo\":false}"
+    |> bit_array.from_string
+
+  let assert Ok(ponte_porta.Webhook(msg:, ..)) =
+    whatsmeow_webhook.decodificar_webhook(json)
+  msg.message_id |> should.equal(None)
+  msg.nome_grupo |> should.equal(None)
+  msg.legenda |> should.equal(None)
+  msg.corpo |> should.equal(Texto("olá"))
+}
+
+pub fn webhook_whatsapp_parseia_comando_com_espaco_apos_ponto_test() {
+  let json =
+    webhook("5531999990000@s.whatsapp.net", "5531999990000@s.whatsapp.net")
+  let assert Ok(_) = whatsmeow_webhook.decodificar_webhook(json)
+
+  let cmd_json =
+    bit_array.from_string(
+      "{\"chat_id\":\"5531999990000@s.whatsapp.net\",\"from\":\"5531999990000@s.whatsapp.net\",\"text\":\". ajuda\",\"ts\":1,\"em_grupo\":false}",
+    )
+  let assert Ok(ponte_porta.Webhook(msg:, ..)) =
+    whatsmeow_webhook.decodificar_webhook(cmd_json)
+  msg.corpo |> should.equal(Comando("ajuda", ""))
 }
