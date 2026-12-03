@@ -1,9 +1,9 @@
 // Adaptador SQLite para rastreamento de usuários.
 
+import adaptadores/sqlite_aux.{type Conexoes}
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
-import gleam/dynamic/decode
-import gleam/list
+import gleam/option
 import gleam/result
 import portas/usuario_porta.{type UsuarioPorta, UsuarioPorta}
 import sqlight
@@ -15,48 +15,38 @@ const schema =
 )"
 
 pub fn criar(conn: sqlight.Connection) -> UsuarioPorta {
-  let _ = sqlight.exec(schema, conn)
+  criar_par(sqlite_aux.uma(conn))
+}
+
+pub fn criar_par(conns: Conexoes) -> UsuarioPorta {
+  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "usuario", schema)
   UsuarioPorta(
-    registrar: fn(chat_id) { registrar(conn, chat_id) },
-    contar: fn() { contar(conn) },
-    listar: fn() { listar(conn) },
+    registrar: fn(chat_id) { registrar(conns.escrita, chat_id) },
+    contar: fn() { contar(conns.leitura) },
+    listar: fn() { listar(conns.leitura) },
   )
 }
 
 fn registrar(conn: sqlight.Connection, chat_id: IdChat) -> Result(Nil, Erro) {
-  sqlight.query(
-    "INSERT INTO usuarios (chat_id, last_seen) VALUES (?, strftime('%s','now'))
+  sqlite_aux.executar(
+    conn,
+    "INSERT INTO usuarios (chat_id, last_seen) VALUES (?, unixepoch())
      ON CONFLICT(chat_id) DO UPDATE SET last_seen = excluded.last_seen",
-    on: conn,
-    with: [sqlight.text(id_chat.para_texto(chat_id))],
-    expecting: decode.dynamic,
+    [sqlight.text(id_chat.para_texto(chat_id))],
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 fn contar(conn: sqlight.Connection) -> Result(Int, Erro) {
-  case
-    sqlight.query(
-      "SELECT COUNT(*) FROM usuarios",
-      on: conn,
-      with: [],
-      expecting: decode.at([0], decode.int),
-    )
-  {
-    Ok([count, ..]) -> Ok(count)
-    _ -> Ok(0)
-  }
+  sqlite_aux.contar_linhas(conn, "SELECT COUNT(*) FROM usuarios", [])
 }
 
 /// Linhas com ID ilegível são puladas, para não esconder a lista inteira.
 fn listar(conn: sqlight.Connection) -> Result(List(IdChat), Erro) {
-  sqlight.query(
+  sqlite_aux.consultar(
+    conn,
     "SELECT chat_id FROM usuarios ORDER BY last_seen DESC",
-    on: conn,
-    with: [],
-    expecting: decode.at([0], decode.string),
+    [],
+    sqlite_aux.id_chat_opcional_decoder(0),
   )
-  |> result.map(list.filter_map(_, id_chat.de_texto))
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
+  |> result.map(option.values)
 }

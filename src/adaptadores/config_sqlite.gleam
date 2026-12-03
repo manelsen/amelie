@@ -1,5 +1,6 @@
 // Adaptador SQLite para configuração por chat.
 
+import adaptadores/sqlite_aux.{type Conexoes}
 import dominio/config.{type Config, Config}
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
@@ -29,21 +30,26 @@ const schema =
 )"
 
 pub fn criar(conn: sqlight.Connection) -> ConfigPorta {
-  let _ = sqlight.exec(schema, conn)
-  let _ = sqlight.exec(schema_migracoes, conn)
+  criar_par(sqlite_aux.uma(conn))
+}
+
+pub fn criar_par(conns: Conexoes) -> ConfigPorta {
+  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "config", schema)
+  let _ =
+    sqlite_aux.aplicar_ddl(conns.escrita, "config_migracoes", schema_migracoes)
   // `criar` roda a cada boot, e a migração de modelo rodava junto: a troca
   // feita pelo admin com `.modelo` para gemini-3.8-flash ou
   // gemini-2.5-flash-lite se desfazia no reinício seguinte. Agora ela roda
   // uma vez só por banco.
   migrar_uma_vez(
-    conn,
+    conns.escrita,
     "modelo_padrao_gemini_3_5_flash_lite",
     "UPDATE configs SET modelo = 'gemini-3.5-flash-lite' WHERE provedor = 'gemini' AND modelo IN ('gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite')",
   )
   ConfigPorta(
-    obter: fn(chat_id) { obter(conn, chat_id) },
-    salvar: fn(cfg) { salvar(conn, cfg) },
-    resetar: fn(chat_id) { resetar(conn, chat_id) },
+    obter: fn(chat_id) { obter(conns, chat_id) },
+    salvar: fn(cfg) { salvar(conns.escrita, cfg) },
+    resetar: fn(chat_id) { resetar(conns.escrita, chat_id) },
   )
 }
 
@@ -106,24 +112,22 @@ fn migrar_uma_vez(conn: sqlight.Connection, nome: String, sql: String) -> Nil {
   }
 }
 
-fn obter(conn: sqlight.Connection, chat_id: IdChat) -> Result(Config, Erro) {
+fn obter(conns: Conexoes, chat_id: IdChat) -> Result(Config, Erro) {
   let sql =
     "SELECT chat_id, provedor, modelo, historico_max, prompt_sistema,
             audio_ativo, imagem_ativo, video_ativo, doc_ativo,
             legenda_ativo, idioma, modo_descricao
      FROM configs WHERE chat_id = ?"
 
-  case
-    sqlight.query(
-      sql,
-      on: conn,
-      with: [sqlight.text(id_chat.para_texto(chat_id))],
-      expecting: config_decoder(),
-    )
-  {
-    Ok([cfg, ..]) -> Ok(cfg)
-    Ok([]) -> inserir_padrao(conn, chat_id)
-    Error(e) -> Error(erro.ErroBancoDados(e.message))
+  use encontrada <- result.try(sqlite_aux.consultar_primeiro(
+    conns.leitura,
+    sql,
+    [sqlight.text(id_chat.para_texto(chat_id))],
+    config_decoder(),
+  ))
+  case encontrada {
+    Some(cfg) -> Ok(cfg)
+    None -> inserir_padrao(conns.escrita, chat_id)
   }
 }
 
@@ -139,11 +143,11 @@ fn config_decoder() -> decode.Decoder(Config) {
   use modelo <- decode.then(decode.at([2], decode.string))
   use hist_max <- decode.then(decode.at([3], decode.int))
   use prompt_str <- decode.then(decode.at([4], decode.string))
-  use audio <- decode.then(decode.at([5], decode.int))
-  use imagem <- decode.then(decode.at([6], decode.int))
-  use video <- decode.then(decode.at([7], decode.int))
-  use doc <- decode.then(decode.at([8], decode.int))
-  use legenda <- decode.then(decode.at([9], decode.int))
+  use audio <- decode.then(decode.at([5], sqlight.decode_bool()))
+  use imagem <- decode.then(decode.at([6], sqlight.decode_bool()))
+  use video <- decode.then(decode.at([7], sqlight.decode_bool()))
+  use doc <- decode.then(decode.at([8], sqlight.decode_bool()))
+  use legenda <- decode.then(decode.at([9], sqlight.decode_bool()))
   use idioma <- decode.then(decode.at([10], decode.string))
   use modo_str <- decode.then(decode.at([11], decode.string))
   decode.success(Config(
@@ -155,11 +159,11 @@ fn config_decoder() -> decode.Decoder(Config) {
       "" -> None
       p -> Some(p)
     },
-    audio_ativo: audio == 1,
-    imagem_ativo: imagem == 1,
-    video_ativo: video == 1,
-    doc_ativo: doc == 1,
-    legenda_ativo: legenda == 1,
+    audio_ativo: audio,
+    imagem_ativo: imagem,
+    video_ativo: video,
+    doc_ativo: doc,
+    legenda_ativo: legenda,
     idioma: idioma,
     modo_descricao: config.string_para_modo(modo_str),
   ))
@@ -199,43 +203,24 @@ fn salvar(conn: sqlight.Connection, cfg: Config) -> Result(Nil, Erro) {
     None -> sqlight.text("")
   }
 
-  sqlight.query(
-    sql,
-    on: conn,
-    with: [
-      sqlight.text(id_chat.para_texto(cfg.chat_id)),
-      sqlight.text(provedor.para_string(cfg.provedor)),
-      sqlight.text(cfg.modelo),
-      sqlight.int(cfg.historico_max),
-      prompt_val,
-      sqlight.int(bool_to_int(cfg.audio_ativo)),
-      sqlight.int(bool_to_int(cfg.imagem_ativo)),
-      sqlight.int(bool_to_int(cfg.video_ativo)),
-      sqlight.int(bool_to_int(cfg.doc_ativo)),
-      sqlight.int(bool_to_int(cfg.legenda_ativo)),
-      sqlight.text(cfg.idioma),
-      sqlight.text(config.modo_para_string(cfg.modo_descricao)),
-    ],
-    expecting: decode.dynamic,
-  )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
+  sqlite_aux.executar(conn, sql, [
+    sqlight.text(id_chat.para_texto(cfg.chat_id)),
+    sqlight.text(provedor.para_string(cfg.provedor)),
+    sqlight.text(cfg.modelo),
+    sqlight.int(cfg.historico_max),
+    prompt_val,
+    sqlight.bool(cfg.audio_ativo),
+    sqlight.bool(cfg.imagem_ativo),
+    sqlight.bool(cfg.video_ativo),
+    sqlight.bool(cfg.doc_ativo),
+    sqlight.bool(cfg.legenda_ativo),
+    sqlight.text(cfg.idioma),
+    sqlight.text(config.modo_para_string(cfg.modo_descricao)),
+  ])
 }
 
 fn resetar(conn: sqlight.Connection, chat_id: IdChat) -> Result(Nil, Erro) {
-  sqlight.query(
-    "DELETE FROM configs WHERE chat_id = ?",
-    on: conn,
-    with: [sqlight.text(id_chat.para_texto(chat_id))],
-    expecting: decode.dynamic,
-  )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
-}
-
-fn bool_to_int(b: Bool) -> Int {
-  case b {
-    True -> 1
-    False -> 0
-  }
+  sqlite_aux.executar(conn, "DELETE FROM configs WHERE chat_id = ?", [
+    sqlight.text(id_chat.para_texto(chat_id)),
+  ])
 }

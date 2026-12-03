@@ -1,3 +1,4 @@
+import adaptadores/sqlite_aux.{type Conexoes}
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
 import dominio/transacao as t
@@ -39,25 +40,41 @@ const schema_msg_recebidas =
 )"
 
 pub fn criar(conn: sqlight.Connection) -> transacao_porta.TransacaoPorta {
-  let _ = sqlight.exec(schema, conn)
-  let _ = sqlight.exec(schema_idx, conn)
-  let _ = sqlight.exec(schema_idx_pendentes, conn)
-  let _ = sqlight.exec(schema_msg_recebidas, conn)
+  criar_par(sqlite_aux.uma(conn))
+}
+
+pub fn criar_par(conns: Conexoes) -> transacao_porta.TransacaoPorta {
+  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "transacao", schema)
+  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "transacao_idx", schema_idx)
+  let _ =
+    sqlite_aux.aplicar_ddl(
+      conns.escrita,
+      "transacao_idx_pendentes",
+      schema_idx_pendentes,
+    )
+  let _ =
+    sqlite_aux.aplicar_ddl(
+      conns.escrita,
+      "transacao_msg_recebidas",
+      schema_msg_recebidas,
+    )
   transacao_porta.TransacaoPorta(
-    registrar: fn(tx) { registrar(conn, tx) },
-    atualizar_status: fn(id, status) { atualizar_status(conn, id, status) },
-    atualizar_erro: fn(id, erro_msg, tentativas) {
-      atualizar_erro(conn, id, erro_msg, tentativas)
+    registrar: fn(tx) { registrar(conns.escrita, tx) },
+    atualizar_status: fn(id, status) {
+      atualizar_status(conns.escrita, id, status)
     },
-    obter_pendentes: fn() { obter_pendentes(conn) },
-    obter_por_chat: fn(chat_id) { obter_por_chat(conn, chat_id) },
-    marcar_entregue: fn(id) { marcar_entregue(conn, id) },
-    limpar_antigas: fn() { limpar_antigas(conn) },
+    atualizar_erro: fn(id, erro_msg, tentativas) {
+      atualizar_erro(conns.escrita, id, erro_msg, tentativas)
+    },
+    obter_pendentes: fn() { obter_pendentes(conns) },
+    obter_por_chat: fn(chat_id) { obter_por_chat(conns.leitura, chat_id) },
+    marcar_entregue: fn(id) { marcar_entregue(conns.escrita, id) },
+    limpar_antigas: fn() { limpar_antigas(conns.escrita) },
     foi_recebida: fn(chat_id, msg_id) {
-      foi_recebida(conn, chave_recebida(chat_id, msg_id))
+      foi_recebida(conns.leitura, chave_recebida(chat_id, msg_id))
     },
     marcar_recebida: fn(chat_id, msg_id) {
-      marcar_recebida(conn, chave_recebida(chat_id, msg_id))
+      marcar_recebida(conns.escrita, chave_recebida(chat_id, msg_id))
     },
   )
 }
@@ -73,10 +90,10 @@ fn registrar(
 
   // RETURNING no próprio INSERT: um last_insert_rowid() separado devolveria o
   // id de outra transação se o INSERT falhasse.
-  sqlight.query(
+  sqlite_aux.consultar(
+    conn,
     sql,
-    on: conn,
-    with: [
+    [
       sqlight.text(id_chat.para_texto(tx.chat_id)),
       sqlight.text(tx.remetente),
       sqlight.text(tx.tipo),
@@ -84,24 +101,11 @@ fn registrar(
       sqlight.text(t.status_para_string(tx.status)),
       sqlight.int(tx.tentativas),
     ],
-    expecting: decode.at([0], decode.int),
+    decode.at([0], decode.int),
   )
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
   |> result.map(fn(ids) {
     case ids {
-      [id, ..] ->
-        t.Transacao(
-          id: Some(id),
-          chat_id: tx.chat_id,
-          remetente: tx.remetente,
-          tipo: tx.tipo,
-          conteudo: tx.conteudo,
-          status: tx.status,
-          criado_em: tx.criado_em,
-          atualizado_em: tx.atualizado_em,
-          tentativas: tx.tentativas,
-          erro: tx.erro,
-        )
+      [id, ..] -> t.Transacao(..tx, id: Some(id))
       _ -> tx
     }
   })
@@ -112,22 +116,13 @@ fn atualizar_status(
   id: Int,
   status: t.StatusTransacao,
 ) -> Result(Nil, Erro) {
-  let sql =
+  sqlite_aux.executar(
+    conn,
     "UPDATE transacoes 
      SET status = ?, atualizado_em = unixepoch() 
-     WHERE id = ?"
-
-  sqlight.query(
-    sql,
-    on: conn,
-    with: [
-      sqlight.text(t.status_para_string(status)),
-      sqlight.int(id),
-    ],
-    expecting: decode.dynamic,
+     WHERE id = ?",
+    [sqlight.text(t.status_para_string(status)), sqlight.int(id)],
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 fn atualizar_erro(
@@ -136,28 +131,20 @@ fn atualizar_erro(
   erro_msg: String,
   tentativas: Int,
 ) -> Result(Nil, Erro) {
-  let sql =
+  sqlite_aux.executar(
+    conn,
     "UPDATE transacoes 
      SET status = 'falha', erro = ?, tentativas = ?, atualizado_em = unixepoch() 
-     WHERE id = ?"
-
-  sqlight.query(
-    sql,
-    on: conn,
-    with: [sqlight.text(erro_msg), sqlight.int(tentativas), sqlight.int(id)],
-    expecting: decode.dynamic,
+     WHERE id = ?",
+    [sqlight.text(erro_msg), sqlight.int(tentativas), sqlight.int(id)],
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 /// Segundos que uma transação nova, sem nenhuma falha registrada, fica fora
 /// da fila offline: é o envio dela que ainda está em andamento.
 pub const espera_envio_em_voo_s = 60
 
-fn obter_pendentes(
-  conn: sqlight.Connection,
-) -> Result(List(t.Transacao), Erro) {
+fn obter_pendentes(conns: Conexoes) -> Result(List(t.Transacao), Erro) {
   let sql =
     "SELECT id, chat_id, remetente, tipo, conteudo, status, criado_em, atualizado_em, tentativas, erro
      FROM transacoes 
@@ -165,15 +152,12 @@ fn obter_pendentes(
        AND (erro IS NOT NULL OR tentativas > 0 OR criado_em <= unixepoch() - ?)
      ORDER BY criado_em ASC, id ASC"
 
-  use linhas <- result.try(
-    sqlight.query(
-      sql,
-      on: conn,
-      with: [sqlight.int(espera_envio_em_voo_s)],
-      expecting: linha_decoder(),
-    )
-    |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) }),
-  )
+  use linhas <- result.try(sqlite_aux.consultar(
+    conns.leitura,
+    sql,
+    [sqlight.int(espera_envio_em_voo_s)],
+    linha_decoder(),
+  ))
   // result.partition devolve as listas invertidas; a ordem da consulta é a
   // ordem de reenvio (partes de uma resposta longa, uma depois da outra).
   let #(validas_invertidas, ilegiveis) = result.partition(linhas)
@@ -185,7 +169,9 @@ fn obter_pendentes(
       logging.Warning,
       "Transação " <> int.to_string(id) <> " com chat_id ilegível; descartada",
     )
-    case descartar(conn, id, "chat_id ilegível (descarte definitivo)") {
+    case
+      descartar(conns.escrita, id, "chat_id ilegível (descarte definitivo)")
+    {
       Ok(Nil) -> Nil
       Error(e) ->
         logging.log(
@@ -207,19 +193,13 @@ fn descartar(
   id: Int,
   motivo: String,
 ) -> Result(Nil, Erro) {
-  let sql =
+  sqlite_aux.executar(
+    conn,
     "UPDATE transacoes
      SET status = 'descartada', erro = ?, tentativas = 0, atualizado_em = unixepoch()
-     WHERE id = ?"
-
-  sqlight.query(
-    sql,
-    on: conn,
-    with: [sqlight.text(motivo), sqlight.int(id)],
-    expecting: decode.dynamic,
+     WHERE id = ?",
+    [sqlight.text(motivo), sqlight.int(id)],
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 fn obter_por_chat(
@@ -233,30 +213,23 @@ fn obter_por_chat(
      ORDER BY criado_em DESC
      LIMIT 50"
 
-  sqlight.query(
+  sqlite_aux.consultar(
+    conn,
     sql,
-    on: conn,
-    with: [sqlight.text(id_chat.para_texto(chat_id))],
-    expecting: linha_decoder(),
+    [sqlight.text(id_chat.para_texto(chat_id))],
+    linha_decoder(),
   )
-  |> result.map(fn(linhas) { result.values(linhas) })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
+  |> result.map(result.values)
 }
 
 fn marcar_entregue(conn: sqlight.Connection, id: Int) -> Result(Nil, Erro) {
-  let sql =
+  sqlite_aux.executar(
+    conn,
     "UPDATE transacoes 
      SET status = 'entregue', atualizado_em = unixepoch() 
-     WHERE id = ?"
-
-  sqlight.query(
-    sql,
-    on: conn,
-    with: [sqlight.int(id)],
-    expecting: decode.dynamic,
+     WHERE id = ?",
+    [sqlight.int(id)],
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 // Remove transações entregues ou descartadas com mais de 7 dias,
@@ -272,27 +245,24 @@ fn limpar_antigas(conn: sqlight.Connection) -> Result(Nil, Erro) {
     "DELETE FROM mensagens_recebidas
      WHERE recebido_em < unixepoch() - 7 * 24 * 60 * 60"
 
-  use _ <- result.try(
-    sqlight.query(sql_transacoes, on: conn, with: [], expecting: decode.dynamic)
-    |> result.map(fn(_) { Nil })
-    |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) }),
-  )
+  use _ <- result.try(sqlite_aux.executar(conn, sql_transacoes, []))
+  use _ <- result.try(sqlite_aux.executar(conn, sql_msg_recebidas, []))
 
-  use _ <- result.try(
-    sqlight.query(
-      sql_msg_recebidas,
-      on: conn,
-      with: [],
-      expecting: decode.dynamic,
-    )
-    |> result.map(fn(_) { Nil })
-    |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) }),
-  )
-
-  let _ = sqlight.exec("PRAGMA wal_checkpoint(TRUNCATE);", conn)
-  let _ = sqlight.exec("PRAGMA optimize;", conn)
+  executar_pragma_manutencao(conn, "PRAGMA wal_checkpoint(TRUNCATE);")
+  executar_pragma_manutencao(conn, "PRAGMA optimize;")
 
   Ok(Nil)
+}
+
+fn executar_pragma_manutencao(conn: sqlight.Connection, pragma: String) -> Nil {
+  case sqlight.exec(pragma, conn) {
+    Ok(Nil) -> Nil
+    Error(e) ->
+      logging.log(
+        logging.Warning,
+        "Manutenção SQLite (" <> pragma <> ") falhou: " <> e.message,
+      )
+  }
 }
 
 /// Linha da tabela: Error(id) quando o chat_id não pode ser lido, para uma
@@ -344,14 +314,13 @@ fn foi_recebida(
   conn: sqlight.Connection,
   message_id: String,
 ) -> Result(Bool, Erro) {
-  sqlight.query(
+  sqlite_aux.consultar_primeiro(
+    conn,
     "SELECT 1 FROM mensagens_recebidas WHERE message_id = ? LIMIT 1",
-    on: conn,
-    with: [sqlight.text(message_id)],
-    expecting: decode.at([0], decode.int),
+    [sqlight.text(message_id)],
+    decode.at([0], decode.int),
   )
-  |> result.map(fn(rows) { !list.is_empty(rows) })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
+  |> result.map(option.is_some)
 }
 
 // Marca uma mensagem como recebida (INSERT OR IGNORE — idempotente).
@@ -359,12 +328,9 @@ fn marcar_recebida(
   conn: sqlight.Connection,
   message_id: String,
 ) -> Result(Nil, Erro) {
-  sqlight.query(
+  sqlite_aux.executar(
+    conn,
     "INSERT OR IGNORE INTO mensagens_recebidas (message_id) VALUES (?)",
-    on: conn,
-    with: [sqlight.text(message_id)],
-    expecting: decode.dynamic,
+    [sqlight.text(message_id)],
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }

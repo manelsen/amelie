@@ -1,13 +1,11 @@
 // Adaptador HTTP para OpenRouter API.
 // Implementa IAPorta.
 
+import adaptadores/cliente_http
 import dominio/erro.{type Erro}
 import dominio/mensagem.{type Turno, TurnoAssistente, TurnoUsuario}
 import gleam/bit_array
 import gleam/dynamic/decode
-import gleam/http
-import gleam/http/request
-import gleam/httpc
 import gleam/int
 import gleam/json
 import gleam/list
@@ -89,20 +87,27 @@ fn processar_inline(
   modelo: String,
 ) -> Result(String, Erro) {
   let b64 = bit_array.base64_encode(dados, True)
+  let midia = parte_midia(b64, mime)
+  enviar_multimodal(api_key, prompt, midia, modelo)
+}
 
+fn enviar_multimodal(
+  api_key: String,
+  prompt: String,
+  anexo: json.Json,
+  modelo: String,
+) -> Result(String, Erro) {
   let content =
     json.object([
       #("type", json.string("text")),
       #("text", json.string(prompt)),
     ])
 
-  let midia = parte_midia(b64, mime)
-
   let messages =
     json.preprocessed_array([
       json.object([
         #("role", json.string("user")),
-        #("content", json.preprocessed_array([content, midia])),
+        #("content", json.preprocessed_array([content, anexo])),
       ]),
     ])
 
@@ -203,35 +208,13 @@ fn processar_video(
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
-  let content =
-    json.object([
-      #("type", json.string("text")),
-      #("text", json.string(prompt)),
-    ])
-
   let video =
     json.object([
       #("type", json.string("image_url")),
       #("image_url", json.object([#("url", json.string(uri))])),
     ])
 
-  let messages =
-    json.preprocessed_array([
-      json.object([
-        #("role", json.string("user")),
-        #("content", json.preprocessed_array([content, video])),
-      ]),
-    ])
-
-  let body =
-    json.object([
-      #("model", json.string(modelo)),
-      #("messages", messages),
-    ])
-    |> json.to_string
-
-  use resp_body <- result.try(post_openrouter(api_key, body))
-  extrair_texto_resposta(resp_body)
+  enviar_multimodal(api_key, prompt, video, modelo)
 }
 
 fn fazer_upload_video(
@@ -252,24 +235,22 @@ fn deletar_arquivo(_api_key: String, _uri: String) -> Result(Nil, Erro) {
 }
 
 fn post_openrouter(api_key: String, body: String) -> Result(String, Erro) {
-  use req <- result.try(
-    request.to(base_url)
-    |> result.map_error(fn(_) {
-      erro.ErroComunicacao("url openrouter inválida")
-    }),
-  )
-
-  let req =
-    req
-    |> request.set_method(http.Post)
-    |> request.set_header("content-type", "application/json")
-    |> request.set_header("Authorization", "Bearer " <> api_key)
-    |> request.set_body(body)
-
   use resp <- result.try(
-    httpc.send(req)
+    cliente_http.post_json(
+      base_url,
+      [#("Authorization", "Bearer " <> api_key)],
+      body,
+      cliente_http.timeout_ia_ms,
+    )
     |> result.map_error(fn(e) {
-      erro.ErroComunicacao("falha ao chamar OpenRouter: " <> string.inspect(e))
+      case e {
+        cliente_http.UrlInvalida ->
+          erro.ErroComunicacao("url openrouter inválida")
+        cliente_http.Transporte(err) ->
+          erro.ErroComunicacao(
+            "falha ao chamar OpenRouter: " <> string.inspect(err),
+          )
+      }
     }),
   )
 

@@ -2,6 +2,7 @@
 // Testes para a persistência SQLite de incidentes de spam.
 
 import adaptadores/spammer_sqlite
+import dominio/erro.{ErroBancoDados}
 import gleeunit/should
 import helpers/fixtures
 import sqlight
@@ -144,4 +145,12 @@ pub fn listar_recentes_pula_linha_ilegivel_test() {
 
   let assert Ok([unico]) = porta.listar_recentes(10)
   unico.motivo |> should.equal("bom")
+}
+
+pub fn contar_propaga_erro_de_banco_em_tabela_ausente_test() {
+  use conn <- sqlight.with_connection("file:spammer_erro_contar?mode=memory")
+  let porta = spammer_sqlite.criar(conn)
+  let assert Ok(Nil) = sqlight.exec("DROP TABLE incidentes_spam;", conn)
+
+  let assert Error(ErroBancoDados(_)) = porta.contar()
 }

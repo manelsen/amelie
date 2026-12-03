@@ -1,6 +1,7 @@
 // Adaptador HTTP para Google Gemini API.
 // Implementa IAPorta.
 
+import adaptadores/cliente_http
 import adaptadores/gemini_diagnostico
 import adaptadores/gemini_url
 import dominio/erro.{type Erro}
@@ -10,7 +11,6 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http
 import gleam/http/request
-import gleam/httpc
 import gleam/int
 import gleam/json
 import gleam/list
@@ -19,30 +19,39 @@ import gleam/string
 import logging
 import portas/ia_porta.{type IAPorta, IAPorta}
 
-const base_url = "https://generativelanguage.googleapis.com/v1beta/models/"
-
 pub fn criar(api_key: String) -> IAPorta {
+  criar_com_prefixo(api_key, gemini_url.prefixo_api)
+}
+
+pub fn criar_com_prefixo(
+  api_key: String,
+  prefixo_permitido: String,
+) -> IAPorta {
   IAPorta(
     gerar_texto: fn(prompt, historico, modelo) {
-      gerar_texto(api_key, prompt, historico, modelo)
+      gerar_texto(api_key, prefixo_permitido, prompt, historico, modelo)
     },
     processar_imagem: fn(dados, mime, prompt, modelo) {
-      processar_inline(api_key, dados, mime, prompt, modelo)
+      processar_inline(api_key, prefixo_permitido, dados, mime, prompt, modelo)
     },
     processar_audio: fn(dados, mime, prompt, modelo) {
-      processar_audio(api_key, dados, mime, prompt, modelo)
+      processar_audio(api_key, prefixo_permitido, dados, mime, prompt, modelo)
     },
     processar_video: fn(uri, prompt, modelo) {
-      processar_video(api_key, uri, prompt, modelo)
+      processar_video(api_key, prefixo_permitido, uri, prompt, modelo)
     },
     processar_documento: fn(dados, mime, prompt, modelo) {
-      processar_inline(api_key, dados, mime, prompt, modelo)
+      processar_inline(api_key, prefixo_permitido, dados, mime, prompt, modelo)
     },
     fazer_upload_video: fn(caminho, mime) {
       fazer_upload_video(api_key, caminho, mime)
     },
-    aguardar_video_ativo: fn(uri) { aguardar_video_ativo(api_key, uri) },
-    deletar_arquivo: fn(uri) { deletar_arquivo(api_key, uri) },
+    aguardar_video_ativo: fn(uri) {
+      aguardar_video_ativo(api_key, prefixo_permitido, uri)
+    },
+    deletar_arquivo: fn(uri) {
+      deletar_arquivo(api_key, prefixo_permitido, uri)
+    },
   )
 }
 
@@ -52,6 +61,7 @@ pub fn criar(api_key: String) -> IAPorta {
 
 fn gerar_texto(
   api_key: String,
+  prefixo_permitido: String,
   prompt: String,
   historico: List(Turno),
   modelo: String,
@@ -61,7 +71,12 @@ fn gerar_texto(
     json.object([#("contents", json.preprocessed_array(contents))])
     |> json.to_string
 
-  use resp_body <- result.try(post_gemini(api_key, modelo, body))
+  use resp_body <- result.try(post_gemini(
+    api_key,
+    prefixo_permitido,
+    modelo,
+    body,
+  ))
   extrair_texto_resposta(resp_body)
 }
 
@@ -95,16 +110,14 @@ fn conteudo_json(role: String, text: String) -> json.Json {
 
 fn processar_inline(
   api_key: String,
+  prefixo_permitido: String,
   dados: BitArray,
   mime: String,
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
   // Gemini não aceita parâmetros de codec no MIME type (ex: "audio/ogg; codecs=opus").
-  let mime = case string.split_once(mime, ";") {
-    Ok(#(base, _)) -> string.trim(base)
-    Error(_) -> mime
-  }
+  let mime = normalizar_mime(mime)
   let b64 = bit_array.base64_encode(dados, True)
   let parts =
     json.preprocessed_array([
@@ -126,12 +139,18 @@ fn processar_inline(
     ])
     |> json.to_string
 
-  use resp_body <- result.try(post_gemini(api_key, modelo, body))
+  use resp_body <- result.try(post_gemini(
+    api_key,
+    prefixo_permitido,
+    modelo,
+    body,
+  ))
   extrair_texto_resposta(resp_body)
 }
 
 fn processar_audio(
   api_key: String,
+  prefixo_permitido: String,
   dados: BitArray,
   mime: String,
   prompt: String,
@@ -144,10 +163,22 @@ fn processar_audio(
     enviar_dados_ffi(api_key, dados, mime) |> interpretar_upload,
   )
   let resultado = {
-    use _ <- result.try(aguardar_arquivo_ativo(api_key, uri, "áudio"))
-    processar_arquivo_com_system(api_key, uri, mime, prompt, modelo)
+    use _ <- result.try(aguardar_arquivo_ativo(
+      api_key,
+      prefixo_permitido,
+      uri,
+      "áudio",
+    ))
+    processar_arquivo_com_system(
+      api_key,
+      prefixo_permitido,
+      uri,
+      mime,
+      prompt,
+      modelo,
+    )
   }
-  deletar_arquivo(api_key, uri)
+  deletar_arquivo(api_key, prefixo_permitido, uri)
   |> registrar_falha_delecao
   resultado
 }
@@ -158,6 +189,7 @@ fn processar_audio(
 
 fn processar_video(
   api_key: String,
+  prefixo_permitido: String,
   uri: String,
   prompt: String,
   modelo: String,
@@ -176,13 +208,19 @@ fn processar_video(
     ])
     |> json.to_string
 
-  use resp_body <- result.try(post_gemini(api_key, modelo, body))
+  use resp_body <- result.try(post_gemini(
+    api_key,
+    prefixo_permitido,
+    modelo,
+    body,
+  ))
   extrair_texto_resposta(resp_body)
 }
 
 // Envia prompt como system_instruction (prioridade alta no Gemini) em vez de contents.
 fn processar_arquivo_com_system(
   api_key: String,
+  prefixo_permitido: String,
   uri: String,
   mime: String,
   prompt: String,
@@ -225,7 +263,12 @@ fn processar_arquivo_com_system(
     ])
     |> json.to_string
 
-  use resp_body <- result.try(post_gemini(api_key, modelo, body))
+  use resp_body <- result.try(post_gemini(
+    api_key,
+    prefixo_permitido,
+    modelo,
+    body,
+  ))
   extrair_texto_resposta(resp_body)
 }
 
@@ -259,8 +302,12 @@ fn interpretar_upload(
 }
 
 // Polling com até 20 tentativas (3s cada = 60s máximo).
-fn aguardar_video_ativo(api_key: String, uri: String) -> Result(Nil, Erro) {
-  aguardar_arquivo_ativo(api_key, uri, "vídeo")
+fn aguardar_video_ativo(
+  api_key: String,
+  prefixo_permitido: String,
+  uri: String,
+) -> Result(Nil, Erro) {
+  aguardar_arquivo_ativo(api_key, prefixo_permitido, uri, "vídeo")
 }
 
 pub type EstadoArquivo {
@@ -283,19 +330,20 @@ pub fn interpretar_estado_arquivo(body: String) -> EstadoArquivo {
 
 fn aguardar_arquivo_ativo(
   api_key: String,
+  prefixo_permitido: String,
   uri: String,
   tipo: String,
 ) -> Result(Nil, Erro) {
   aguardar_loop_com(
     fn() {
       use req <- result.try(
-        requisicao_gemini(uri, api_key)
+        requisicao_gemini(uri, api_key, prefixo_permitido)
         |> result.map_error(fn(_) {
           erro.ErroComunicacao("url de status inválida")
         }),
       )
       use resp <- result.try(
-        httpc.send(req)
+        cliente_http.enviar(req, cliente_http.timeout_curto_ms)
         |> result.map_error(fn(_) {
           erro.ErroUpload("falha ao verificar status do " <> tipo)
         }),
@@ -362,9 +410,13 @@ fn validar_midia_nao_vazia(dados: BitArray, tipo: String) -> Result(Nil, Erro) {
   }
 }
 
-fn deletar_arquivo(api_key: String, uri: String) -> Result(Nil, Erro) {
+fn deletar_arquivo(
+  api_key: String,
+  prefixo_permitido: String,
+  uri: String,
+) -> Result(Nil, Erro) {
   use req <- result.try(
-    requisicao_gemini(uri, api_key)
+    requisicao_gemini(uri, api_key, prefixo_permitido)
     |> result.map_error(fn(_) {
       erro.ErroComunicacao("url de deleção inválida")
     }),
@@ -372,7 +424,7 @@ fn deletar_arquivo(api_key: String, uri: String) -> Result(Nil, Erro) {
 
   let req = req |> request.set_method(http.Delete)
   use resp <- result.try(
-    httpc.send(req)
+    cliente_http.enviar(req, cliente_http.timeout_curto_ms)
     |> result.map_error(fn(e) {
       erro.ErroComunicacao(
         "falha ao apagar arquivo no Gemini: " <> string.inspect(e),
@@ -417,11 +469,19 @@ pub fn interpretar_delecao(status: Int) -> Result(Nil, Erro) {
 /// cabeçalho `x-goog-api-key`, nunca na URL, que aparece em logs e erros.
 /// Recusa qualquer host fora da API: as URIs de arquivo vêm de respostas,
 /// e a chave não pode seguir para outro destino.
+fn url_permitida(url: String, prefixo_permitido: String) -> Bool {
+  case prefixo_permitido == gemini_url.prefixo_api {
+    True -> gemini_url.url_da_api(url)
+    False -> string.starts_with(url, prefixo_permitido)
+  }
+}
+
 fn requisicao_gemini(
   url: String,
   api_key: String,
+  prefixo_permitido: String,
 ) -> Result(request.Request(String), Nil) {
-  case gemini_url.url_da_api(url) {
+  case url_permitida(url, prefixo_permitido) {
     False -> Error(Nil)
     True ->
       request.to(url)
@@ -431,24 +491,32 @@ fn requisicao_gemini(
 
 fn post_gemini(
   api_key: String,
+  prefixo_permitido: String,
   modelo: String,
   body: String,
 ) -> Result(String, Erro) {
-  use req <- result.try(
-    requisicao_gemini(base_url <> modelo <> ":generateContent", api_key)
-    |> result.map_error(fn(_) { erro.ErroComunicacao("url gemini inválida") }),
-  )
-
-  let req =
-    req
-    |> request.set_method(http.Post)
-    |> request.set_header("content-type", "application/json")
-    |> request.set_body(body)
+  let url =
+    prefixo_permitido <> "v1beta/models/" <> modelo <> ":generateContent"
+  use _ <- result.try(case url_permitida(url, prefixo_permitido) {
+    True -> Ok(Nil)
+    False -> Error(erro.ErroComunicacao("url gemini inválida"))
+  })
 
   use resp <- result.try(
-    httpc.send(req)
+    cliente_http.post_json(
+      url,
+      [#("x-goog-api-key", api_key)],
+      body,
+      cliente_http.timeout_ia_ms,
+    )
     |> result.map_error(fn(e) {
-      erro.ErroComunicacao("falha ao chamar Gemini: " <> string.inspect(e))
+      case e {
+        cliente_http.UrlInvalida -> erro.ErroComunicacao("url gemini inválida")
+        cliente_http.Transporte(err) ->
+          erro.ErroComunicacao(
+            "falha ao chamar Gemini: " <> string.inspect(err),
+          )
+      }
     }),
   )
 

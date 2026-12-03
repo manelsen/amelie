@@ -1,13 +1,14 @@
 // adaptadores/spammer_sqlite.gleam
 // Adaptador SQLite para auditoria persistente de incidentes de spam e rate limit.
 
+import adaptadores/sqlite_aux.{type Conexoes}
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
 import dominio/spammer.{
   type IncidenteSpam, type ResumoSpammer, IncidenteSpam, ResumoSpammer,
 }
 import gleam/dynamic/decode
-import gleam/option
+import gleam/option.{None, Some}
 import gleam/result
 import portas/spammer_porta.{type SpammerPorta, SpammerPorta}
 import sqlight
@@ -20,20 +21,24 @@ const schema =
   telefone TEXT NOT NULL,
   motivo TEXT NOT NULL,
   strike INTEGER NOT NULL,
-  criado_em INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
+  criado_em INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX IF NOT EXISTS idx_incidentes_spam_telefone ON incidentes_spam(telefone);
 CREATE INDEX IF NOT EXISTS idx_incidentes_spam_criado_em ON incidentes_spam(criado_em);"
 
 pub fn criar(conn: sqlight.Connection) -> SpammerPorta {
-  let _ = sqlight.exec(schema, conn)
+  criar_par(sqlite_aux.uma(conn))
+}
+
+pub fn criar_par(conns: Conexoes) -> SpammerPorta {
+  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "spammer", schema)
   SpammerPorta(
     registrar: fn(chat_id, remetente, telefone, motivo, strike) {
-      registrar(conn, chat_id, remetente, telefone, motivo, strike)
+      registrar(conns.escrita, chat_id, remetente, telefone, motivo, strike)
     },
-    listar_recentes: fn(limite) { listar_recentes(conn, limite) },
-    listar_top: fn(limite) { listar_top(conn, limite) },
-    contar: fn() { contar(conn) },
+    listar_recentes: fn(limite) { listar_recentes(conns.leitura, limite) },
+    listar_top: fn(limite) { listar_top(conns.leitura, limite) },
+    contar: fn() { contar(conns.leitura) },
   )
 }
 
@@ -45,80 +50,65 @@ fn registrar(
   motivo: String,
   strike: Int,
 ) -> Result(Nil, Erro) {
-  sqlight.query(
+  sqlite_aux.executar(
+    conn,
     "INSERT INTO incidentes_spam (chat_id, remetente, telefone, motivo, strike, criado_em)
-     VALUES (?, ?, ?, ?, ?, strftime('%s','now'))",
-    on: conn,
-    with: [
+     VALUES (?, ?, ?, ?, ?, unixepoch())",
+    [
       sqlight.text(id_chat.para_texto(chat_id)),
       sqlight.text(id_chat.para_texto(remetente)),
       sqlight.text(telefone),
       sqlight.text(motivo),
       sqlight.int(strike),
     ],
-    expecting: decode.dynamic,
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 fn listar_recentes(
   conn: sqlight.Connection,
   limite: Int,
 ) -> Result(List(IncidenteSpam), Erro) {
-  sqlight.query(
+  sqlite_aux.consultar(
+    conn,
     "SELECT id, chat_id, remetente, telefone, motivo, strike, criado_em
      FROM incidentes_spam
      ORDER BY criado_em DESC, id DESC
      LIMIT ?",
-    on: conn,
-    with: [sqlight.int(limite)],
-    expecting: decoder_incidente(),
+    [sqlight.int(limite)],
+    decoder_incidente(),
   )
   // Linha com ID ilegível fica de fora em vez de derrubar a listagem.
   |> result.map(option.values)
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 fn listar_top(
   conn: sqlight.Connection,
   limite: Int,
 ) -> Result(List(ResumoSpammer), Erro) {
-  sqlight.query(
+  sqlite_aux.consultar(
+    conn,
     "SELECT telefone, COUNT(*) as total, MAX(strike) as ultimo_strike, MAX(criado_em) as ultimo_em
      FROM incidentes_spam
      GROUP BY telefone
      ORDER BY total DESC, ultimo_em DESC
      LIMIT ?",
-    on: conn,
-    with: [sqlight.int(limite)],
-    expecting: decoder_resumo(),
+    [sqlight.int(limite)],
+    decoder_resumo(),
   )
-  |> result.map_error(fn(e) { erro.ErroBancoDados(e.message) })
 }
 
 fn contar(conn: sqlight.Connection) -> Result(Int, Erro) {
-  case
-    sqlight.query(
-      "SELECT COUNT(*) FROM incidentes_spam",
-      on: conn,
-      with: [],
-      expecting: decode.at([0], decode.int),
-    )
-  {
-    Ok([count, ..]) -> Ok(count)
-    _ -> Ok(0)
-  }
+  sqlite_aux.contar_linhas(conn, "SELECT COUNT(*) FROM incidentes_spam", [])
 }
 
 fn decoder_incidente() -> decode.Decoder(option.Option(IncidenteSpam)) {
   use id <- decode.then(decode.at([0], decode.int))
-  use chat_texto <- decode.then(decode.at([1], decode.string))
-  use remetente_texto <- decode.then(decode.at([2], decode.string))
-  case id_chat.de_texto(chat_texto), id_chat.de_texto(remetente_texto) {
-    Ok(chat_id), Ok(remetente) ->
-      decoder_incidente_resto(id, chat_id, remetente) |> decode.map(option.Some)
-    _, _ -> decode.success(option.None)
+  use chat_opt <- decode.then(sqlite_aux.id_chat_opcional_decoder(1))
+  use remetente_opt <- decode.then(sqlite_aux.id_chat_opcional_decoder(2))
+  case chat_opt, remetente_opt {
+    Some(chat_id), Some(remetente) ->
+      decoder_incidente_resto(id, chat_id, remetente) |> decode.map(Some)
+    _, _ -> decode.success(None)
   }
 }
 
