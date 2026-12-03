@@ -16,10 +16,10 @@ pub type StatusPonte {
 pub type PontePorta {
   PontePorta(
     checar_status: fn() -> Result(StatusPonte, Erro),
-    // pedir_codigo_pareamento(telefone) -> código ou motivo da recusa
-    pedir_codigo_pareamento: fn(String) -> Result(String, String),
+    // pedir_codigo_pareamento(telefone) -> código de pareamento
+    pedir_codigo_pareamento: fn(String) -> Result(String, Erro),
     // resetar_sessao(telefone); telefone vazio só desconecta
-    resetar_sessao: fn(String) -> Result(Nil, String),
+    resetar_sessao: fn(String) -> Result(Nil, Erro),
     buscar_pagina: fn(String) -> Result(String, Erro),
   )
 }

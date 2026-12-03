@@ -10,7 +10,6 @@ import gleam/float
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/string
 
 // ---------------------------------------------------------------------------
 // Constantes de calibração
@@ -155,6 +154,61 @@ pub fn conta_para_flood(corpo: Conteudo) -> Bool {
   }
 }
 
+fn isento_admin(
+  admin: Option(IdChat),
+  chat_id: IdChat,
+  remetente: IdChat,
+) -> Bool {
+  admin == Some(chat_id) || admin == Some(remetente)
+}
+
+fn obter_registro(
+  estado: EstadoAntiSpam,
+  chat_id: IdChat,
+  agora_ms: Int,
+) -> RegistroChat {
+  case dict.get(estado, chat_id) {
+    Ok(r) -> r
+    Error(_) ->
+      RegistroChat(
+        tokens: max_tokens,
+        ultimo_ts_ms: agora_ms,
+        strikes: 0,
+        quarentena_ate_ms: 0,
+        recentes_ts: [],
+        dia: agora_ms / dia_ms,
+        mensagens_no_dia: 0,
+      )
+  }
+}
+
+fn contagem_hoje(reg: RegistroChat, dia_atual: Int) -> Int {
+  case reg.dia == dia_atual {
+    True -> reg.mensagens_no_dia
+    False -> 0
+  }
+}
+
+fn proxima_contagem_diaria(contagem: Int) -> Int {
+  int.min(contagem + 1, limite_diario_mensagens + 1)
+}
+
+fn formatar_alerta_quarentena(
+  titulo: String,
+  rodape: String,
+  remetente: IdChat,
+  chat_id: IdChat,
+) -> String {
+  "🚨 *[Anti-Spam] "
+  <> titulo
+  <> "*\n• Telefone: `"
+  <> id_chat.formatar_legivel(remetente)
+  <> "`\n• Chat: `"
+  <> id_chat.para_texto(chat_id)
+  <> "`\n• "
+  <> rodape
+}
+
 pub fn avaliar_carga(
   estado: EstadoAntiSpam,
   chat_id: IdChat,
@@ -164,41 +218,23 @@ pub fn avaliar_carga(
   conta_flood: Bool,
   agora_ms: Int,
 ) -> #(EstadoAntiSpam, DecisaoAntiSpam) {
-  // 1. Isenção total para o administrador do bot
-  let eh_admin = admin == Some(chat_id) || admin == Some(remetente)
-
-  case eh_admin {
-    True -> #(estado, Permitido)
-    False -> {
-      let reg = case dict.get(estado, chat_id) {
-        Ok(r) -> r
-        Error(_) ->
-          RegistroChat(
-            tokens: max_tokens,
-            ultimo_ts_ms: agora_ms,
-            strikes: 0,
-            quarentena_ate_ms: 0,
-            recentes_ts: [],
-            dia: agora_ms / dia_ms,
-            mensagens_no_dia: 0,
-          )
-      }
-
-      // 2. Verificar se o chat está sob cooldown/quarentena ativa
-      case agora_ms < reg.quarentena_ate_ms {
-        True -> avaliar_em_quarentena(estado, chat_id, remetente, reg, agora_ms)
-        False ->
-          avaliar_livre(
-            estado,
-            chat_id,
-            remetente,
-            reg,
-            peso,
-            conta_flood,
-            agora_ms,
-          )
-      }
-    }
+  use <- bool.guard(isento_admin(admin, chat_id, remetente), #(
+    estado,
+    Permitido,
+  ))
+  let reg = obter_registro(estado, chat_id, agora_ms)
+  case agora_ms < reg.quarentena_ate_ms {
+    True -> avaliar_em_quarentena(estado, chat_id, remetente, reg, agora_ms)
+    False ->
+      avaliar_livre(
+        estado,
+        chat_id,
+        remetente,
+        reg,
+        peso,
+        conta_flood,
+        agora_ms,
+      )
   }
 }
 
@@ -213,33 +249,19 @@ pub fn avaliar_atrasada(
   admin: Option(IdChat),
   agora_ms: Int,
 ) -> #(EstadoAntiSpam, DecisaoAntiSpam) {
-  let eh_admin = admin == Some(chat_id) || admin == Some(remetente)
+  use <- bool.guard(isento_admin(admin, chat_id, remetente), #(
+    estado,
+    Permitido,
+  ))
   let dia_atual = agora_ms / dia_ms
-
-  case eh_admin, dict.get(estado, chat_id) {
-    True, _ -> #(estado, Permitido)
-    False, Ok(reg) if agora_ms < reg.quarentena_ate_ms && reg.strikes >= 3 -> #(
+  case dict.get(estado, chat_id) {
+    Ok(reg) if agora_ms < reg.quarentena_ate_ms && reg.strikes >= 3 -> #(
       estado,
       Silenciado(None),
     )
-    False, registro -> {
-      let reg = case registro {
-        Ok(r) -> r
-        Error(_) ->
-          RegistroChat(
-            tokens: max_tokens,
-            ultimo_ts_ms: agora_ms,
-            strikes: 0,
-            quarentena_ate_ms: 0,
-            recentes_ts: [],
-            dia: dia_atual,
-            mensagens_no_dia: 0,
-          )
-      }
-      let contagem = case reg.dia == dia_atual {
-        True -> reg.mensagens_no_dia
-        False -> 0
-      }
+    _ -> {
+      let reg = obter_registro(estado, chat_id, agora_ms)
+      let contagem = contagem_hoje(reg, dia_atual)
       let decisao = case contagem {
         c if c < limite_diario_mensagens -> Permitido
         c if c == limite_diario_mensagens -> AvisoLimite(aviso_limite_diario, 1)
@@ -251,7 +273,7 @@ pub fn avaliar_atrasada(
         RegistroChat(
           ..reg,
           dia: dia_atual,
-          mensagens_no_dia: int.min(contagem + 1, limite_diario_mensagens + 1),
+          mensagens_no_dia: proxima_contagem_diaria(contagem),
         )
       #(dict.insert(estado, chat_id, novo_reg), decisao)
     }
@@ -305,16 +327,13 @@ fn avaliar_em_quarentena(
     False ->
       case reg.strikes == 2 {
         True -> {
-          let tel = extrair_telefone(remetente)
           let alerta =
-            "🚨 *[Anti-Spam] Chat silenciado por 30m por reincidência durante timeout*\n"
-            <> "• Telefone: `"
-            <> tel
-            <> "`\n"
-            <> "• Chat: `"
-            <> id_chat.para_texto(chat_id)
-            <> "`\n"
-            <> "• Ação: Quarentena ativada."
+            formatar_alerta_quarentena(
+              "Chat silenciado por 30m por reincidência durante timeout",
+              "Ação: Quarentena ativada.",
+              remetente,
+              chat_id,
+            )
           let novo_reg =
             RegistroChat(
               ..tocar(reg, agora_ms),
@@ -367,16 +386,13 @@ fn avaliar_livre(
   case list.length(novos_recentes) >= limite_msgs_flood {
     True -> {
       // Disparo imediato de flood automatizado -> pula direto para Strike 3
-      let tel = extrair_telefone(remetente)
       let alerta =
-        "🚨 *[Anti-Spam] Chat silenciado por 30m por flood volumétrico*\n"
-        <> "• Telefone: `"
-        <> tel
-        <> "`\n"
-        <> "• Chat: `"
-        <> id_chat.para_texto(chat_id)
-        <> "`\n"
-        <> "• Motivo: 8 ou mais mensagens de texto em 5 segundos."
+        formatar_alerta_quarentena(
+          "Chat silenciado por 30m por flood volumétrico",
+          "Motivo: 8 ou mais mensagens de texto em 5 segundos.",
+          remetente,
+          chat_id,
+        )
       let novo_reg =
         RegistroChat(
           tokens: 0.0,
@@ -398,10 +414,7 @@ fn avaliar_livre(
       // dívida couber; texto (o que conta para flood) segue a regra de sempre.
       let adiavel = !conta_flood && restante >=. 0.0 -. divida_maxima_tokens
       let dia_atual = agora_ms / dia_ms
-      let contagem = case reg.dia == dia_atual {
-        True -> reg.mensagens_no_dia
-        False -> 0
-      }
+      let contagem = contagem_hoje(reg, dia_atual)
       // No teto, o aviso do teto (e depois o descarte) vale mesmo com o balde
       // vazio: passar do limite do dia não é motivo de strike.
       let no_teto = contagem >= limite_diario_mensagens
@@ -434,10 +447,7 @@ fn avaliar_livre(
               quarentena_ate_ms: 0,
               recentes_ts: novos_recentes,
               dia: dia_atual,
-              mensagens_no_dia: int.min(
-                contagem + 1,
-                limite_diario_mensagens + 1,
-              ),
+              mensagens_no_dia: proxima_contagem_diaria(contagem),
             )
           #(dict.insert(estado, chat_id, novo_reg), decisao)
         }
@@ -488,16 +498,14 @@ fn avaliar_livre(
                 strikes: 3,
                 quarentena_ate_ms: agora_ms + quarentena_strike3_ms,
               ),
-              Silenciado(Some(
-                "🚨 *[Anti-Spam] Chat silenciado por 30m por reincidência*\n"
-                <> "• Telefone: `"
-                <> extrair_telefone(remetente)
-                <> "`\n"
-                <> "• Chat: `"
-                <> id_chat.para_texto(chat_id)
-                <> "`\n"
-                <> "• Ação: Quarentena ativada.",
-              )),
+              Silenciado(
+                Some(formatar_alerta_quarentena(
+                  "Chat silenciado por 30m por reincidência",
+                  "Ação: Quarentena ativada.",
+                  remetente,
+                  chat_id,
+                )),
+              ),
             )
           }
           #(dict.insert(estado, chat_id, novo_reg), decisao)
@@ -567,64 +575,13 @@ pub fn limpar_inativos(
 
 /// Identificação legível de quem enviou: o remetente, não o chat.
 pub fn extrair_telefone(remetente: IdChat) -> String {
-  formatar_identificador(remetente)
+  id_chat.formatar_legivel(remetente)
 }
 
 pub fn formatar_identificador(id: IdChat) -> String {
-  case id_chat.numero_telegram(id) {
-    Ok(numero) -> "Telegram: " <> int.to_string(numero)
-    Error(Nil) -> {
-      let jid = id_chat.para_texto(id)
-      let #(usuario_com_dev, servidor) = case string.split_once(jid, "@") {
-        Ok(#(u, s)) -> #(u, s)
-        Error(_) -> #(jid, "")
-      }
-      let usuario = case string.split_once(usuario_com_dev, ":") {
-        Ok(#(u, _dev)) -> u
-        Error(_) -> usuario_com_dev
-      }
-
-      case servidor {
-        "lid" -> "LID: " <> usuario
-        "g.us" -> "Grupo: " <> usuario
-        _ -> formatar_numero_telefone(usuario)
-      }
-    }
-  }
+  id_chat.formatar_legivel(id)
 }
 
 pub fn formatar_numero_telefone(numero: String) -> String {
-  let digitos =
-    numero
-    |> string.to_graphemes()
-    |> list.filter(fn(g) { string.contains("0123456789", g) })
-    |> string.join("")
-
-  let len = string.length(digitos)
-  case string.starts_with(digitos, "55") {
-    True -> {
-      case len {
-        // Celular padrão: 55 + DDD (2) + 9 dígitos = 13 dígitos
-        13 -> {
-          let ddd = string.slice(digitos, 2, 2)
-          let parte1 = string.slice(digitos, 4, 5)
-          let parte2 = string.slice(digitos, 9, 4)
-          "+55 (" <> ddd <> ") " <> parte1 <> "-" <> parte2
-        }
-        // Fixo ou antigo: 55 + DDD (2) + 8 dígitos = 12 dígitos
-        12 -> {
-          let ddd = string.slice(digitos, 2, 2)
-          let parte1 = string.slice(digitos, 4, 4)
-          let parte2 = string.slice(digitos, 8, 4)
-          "+55 (" <> ddd <> ") " <> parte1 <> "-" <> parte2
-        }
-        _ -> "+" <> digitos
-      }
-    }
-    False ->
-      case len > 0 {
-        True -> "+" <> digitos
-        False -> numero
-      }
-  }
+  id_chat.formatar_numero_telefone(numero)
 }

@@ -74,6 +74,11 @@ fn prompt_padrao(config: Config) -> String {
 
 fn montar_historico(turnos: List(Turno), max: Int) -> String {
   historico_para_ia(turnos, max)
+  |> formatar_conversa
+}
+
+pub fn formatar_conversa(turnos: List(Turno)) -> String {
+  turnos
   |> list.map(formatar_turno)
   |> string.join("\n")
 }
@@ -88,6 +93,21 @@ fn formatar_turno(turno: Turno) -> String {
 // ---------------------------------------------------------------------------
 // Prompts de mídia — consideram modo_descricao e legenda opcional (caption)
 // ---------------------------------------------------------------------------
+
+fn prefixo_sistema(config: Config) -> String {
+  case config.prompt_sistema {
+    Some(p) -> p <> "\n\n"
+    None -> ""
+  }
+}
+
+fn delimitadores_resposta(inicio: String, fim: String) -> String {
+  "\nInicie sua resposta exatamente com \""
+  <> inicio
+  <> "\" e finalize com \""
+  <> fim
+  <> "\"."
+}
 
 fn sufixo_modo(config: Config) -> String {
   case config.modo_descricao {
@@ -132,11 +152,7 @@ pub const inicio_documento = "Descrição do documento"
 pub const inicio_sticker = "Audiodescrição do sticker"
 
 pub fn montar_para_imagem(config: Config, legenda: Option(String)) -> String {
-  let contexto = case config.prompt_sistema {
-    Some(p) -> p <> "\n\n"
-    None -> ""
-  }
-  contexto
+  prefixo_sistema(config)
   <> "Faça a audiodescrição desta imagem em "
   <> config.idioma
   <> ". REGRAS:"
@@ -150,17 +166,11 @@ pub fn montar_para_imagem(config: Config, legenda: Option(String)) -> String {
   <> sufixo_modo(config)
   <> sufixo_legenda(legenda)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \""
-  <> inicio_imagem
-  <> "\" e finalize com \"Fim da audiodescrição\"."
+  <> delimitadores_resposta(inicio_imagem, "Fim da audiodescrição")
 }
 
 pub fn montar_para_audio(config: Config) -> String {
-  let contexto = case config.prompt_sistema {
-    Some(p) -> p <> "\n\n"
-    None -> ""
-  }
-  contexto
+  prefixo_sistema(config)
   <> "Transcreva este áudio em "
   <> config.idioma
   <> ". REGRAS OBRIGATÓRIAS:"
@@ -185,17 +195,13 @@ pub fn montar_para_video_com_audio(
   legenda: Option(String),
   tem_audio: Bool,
 ) -> String {
-  let contexto = case config.prompt_sistema {
-    Some(p) -> p <> "\n\n"
-    None -> ""
-  }
   let regra_audio = case tem_audio {
     False ->
       "\n- ATENÇÃO AO ÁUDIO: Este vídeo é MUDO ou uma animação/GIF SEM ÁUDIO. NÃO invente, não deduza e não alucine falas, músicas, gritos, sons ou ruídos com base na ação visual. Não faça NENHUMA menção a som, silêncio, áudio ou fala na sua resposta. Descreva exclusivamente as ações e elementos visuais observáveis."
     True ->
       "\n- TRANSCRIÇÃO OBRIGATÓRIA DAS FALAS E ÁUDIO: Se houver qualquer fala, diálogo, narração ou explicação audível na gravação, é OBRIGATÓRIO transcrever na íntegra tudo o que for dito pelo(s) falante(s). NÃO resuma as falas, NÃO omita o que foi dito e NÃO reduza o discurso a descrições genéricas como 'falando com o interlocutor' — transcreva as palavras reais faladas. Na resposta, inclua uma seção clara \"Transcrição da fala:\" contendo o texto falado transcrito. A concisão do modo curto aplica-se apenas aos detalhes visuais, NUNCA à transcrição das falas. NUNCA deduza ou invente falas ou sons baseando-se apenas em gestos ou instrumentos visíveis."
   }
-  contexto
+  prefixo_sistema(config)
   <> "Faça a audiodescrição e a transcrição deste vídeo em "
   <> config.idioma
   <> ". REGRAS:"
@@ -210,17 +216,11 @@ pub fn montar_para_video_com_audio(
   <> sufixo_modo(config)
   <> sufixo_legenda(legenda)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \""
-  <> inicio_video
-  <> "\" e finalize com \"Fim da audiodescrição\"."
+  <> delimitadores_resposta(inicio_video, "Fim da audiodescrição")
 }
 
 pub fn montar_para_legenda(config: Config) -> String {
-  let contexto = case config.prompt_sistema {
-    Some(p) -> p <> "\n\n"
-    None -> ""
-  }
-  contexto
+  prefixo_sistema(config)
   <> "Transcreva a trilha de áudio deste vídeo em "
   <> config.idioma
   <> ", gerando legendas acessíveis para pessoas surdas ou com deficiência auditiva."
@@ -229,20 +229,14 @@ pub fn montar_para_legenda(config: Config) -> String {
   <> "\n- Transcreva textos visíveis na tela que complementem o áudio."
   <> "\n- Se o vídeo for mudo ou não tiver áudio, informe que não há trilha sonora audível."
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \""
-  <> inicio_transcricao_video
-  <> "\" e finalize com \"Fim da transcrição\"."
+  <> delimitadores_resposta(inicio_transcricao_video, "Fim da transcrição")
 }
 
 pub fn montar_para_documento(
   config: Config,
   legenda: Option(String),
 ) -> String {
-  let contexto = case config.prompt_sistema {
-    Some(p) -> p <> "\n\n"
-    None -> ""
-  }
-  contexto
+  prefixo_sistema(config)
   <> "Analise e descreva detalhadamente este documento em "
   <> config.idioma
   <> ". REGRAS DE ACESSIBILIDADE E ESTRUTURA:"
@@ -261,20 +255,14 @@ pub fn montar_para_documento(
   <> sufixo_modo(config)
   <> sufixo_legenda(legenda)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \""
-  <> inicio_documento
-  <> "\" e finalize com \"Fim da descrição\"."
+  <> delimitadores_resposta(inicio_documento, "Fim da descrição")
 }
 
 pub fn montar_para_sticker(
   config: Config,
   contexto_sticker: Option(String),
 ) -> String {
-  let contexto = case config.prompt_sistema {
-    Some(p) -> p <> "\n\n"
-    None -> ""
-  }
-  contexto
+  prefixo_sistema(config)
   <> "Faça a audiodescrição deste sticker em "
   <> config.idioma
   <> ". REGRAS:"
@@ -284,20 +272,14 @@ pub fn montar_para_sticker(
   <> sufixo_modo(config)
   <> sufixo_contexto_sticker(contexto_sticker)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \""
-  <> inicio_sticker
-  <> "\" e finalize com \"Fim da audiodescrição\"."
+  <> delimitadores_resposta(inicio_sticker, "Fim da audiodescrição")
 }
 
 pub fn montar_para_sticker_animado(
   config: Config,
   contexto_sticker: Option(String),
 ) -> String {
-  let contexto = case config.prompt_sistema {
-    Some(p) -> p <> "\n\n"
-    None -> ""
-  }
-  contexto
+  prefixo_sistema(config)
   <> "Faça a audiodescrição deste sticker animado em "
   <> config.idioma
   <> ". REGRAS:"
@@ -308,9 +290,7 @@ pub fn montar_para_sticker_animado(
   <> sufixo_modo(config)
   <> sufixo_contexto_sticker(contexto_sticker)
   <> sem_introducao()
-  <> "\nInicie sua resposta exatamente com \""
-  <> inicio_sticker
-  <> "\" e finalize com \"Fim da audiodescrição\"."
+  <> delimitadores_resposta(inicio_sticker, "Fim da audiodescrição")
 }
 
 pub fn montar_followup_video(

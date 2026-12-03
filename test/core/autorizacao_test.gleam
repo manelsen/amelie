@@ -4,6 +4,7 @@ import core/autorizacao
 import core/processador
 import dominio/acao
 import dominio/mensagem.{Mensagem, Texto, TurnoUsuario}
+import dominio/provedor
 import gleam/option.{None, Some}
 import gleeunit/should
 import helpers/fixtures
@@ -55,7 +56,7 @@ pub fn trocar_modelo_exige_admin_test() {
   let troca =
     acao.AlterarModelo(
       fixtures.id("5531999990000@s.whatsapp.net"),
-      "gemini",
+      provedor.Gemini,
       "gemini-2.5-pro",
     )
   autorizacao.permitido(
@@ -86,10 +87,9 @@ pub fn acoes_comuns_nao_exigem_admin_test() {
   |> should.be_false
 }
 
-pub fn marcador_admin_so_vale_exato_test() {
+pub fn marcador_textual_nao_desbloqueia_historico_test() {
   processador.tem_midia_no_historico([TurnoUsuario("[admin]")])
-  |> should.be_true
-  // Texto de usuário que só contém o marcador não destrava mais.
+  |> should.be_false
   processador.tem_midia_no_historico([
     TurnoUsuario("me ajuda [admin] por favor"),
   ])

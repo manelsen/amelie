@@ -1,4 +1,5 @@
 import adaptadores/whatsmeow_http
+import dominio/erro
 import gleam/bit_array
 import gleam/bytes_tree
 import gleam/erlang/process
@@ -50,7 +51,7 @@ pub fn pedir_codigo_pareamento_recusa_401_mesmo_com_campo_code_test() {
   let conn = whatsmeow_http.Conexao(url: url, token: "token-teste")
 
   whatsmeow_http.pedir_codigo_pareamento(conn, "5531999990000")
-  |> should.equal(Error("autenticação necessária"))
+  |> should.equal(Error(erro.entrega_recusada("autenticação necessária")))
 }
 
 pub fn pedir_codigo_pareamento_200_envia_token_e_retorna_codigo_test() {
@@ -75,9 +76,9 @@ pub fn pedir_codigo_pareamento_200_envia_token_e_retorna_codigo_test() {
 pub fn pedir_codigo_pareamento_e_resetar_abortam_em_url_invalida_test() {
   let conn = whatsmeow_http.Conexao(url: "://url-invalida", token: "segredo")
   whatsmeow_http.pedir_codigo_pareamento(conn, "5531999990000")
-  |> should.equal(Error("URL do bridge inválida"))
+  |> should.equal(Error(erro.comunicacao("URL do bridge inválida")))
   whatsmeow_http.resetar_sessao(conn, "")
-  |> should.equal(Error("URL do bridge inválida"))
+  |> should.equal(Error(erro.comunicacao("URL do bridge inválida")))
 }
 
 pub fn resetar_sessao_trata_200_e_erro_json_test() {
@@ -96,7 +97,7 @@ pub fn resetar_sessao_trata_200_e_erro_json_test() {
 
   whatsmeow_http.resetar_sessao(conn, "") |> should.equal(Ok(Nil))
   whatsmeow_http.resetar_sessao(conn, "5531999990000")
-  |> should.equal(Error("falha interna na ponte"))
+  |> should.equal(Error(erro.comunicacao("falha interna na ponte")))
 }
 
 pub fn health_nao_trava_quando_ponte_congela_com_timeout_curto_test() {

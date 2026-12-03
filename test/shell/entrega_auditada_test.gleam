@@ -23,8 +23,8 @@ fn mensageiro_ok() -> MensageiroPorta {
 
 fn mensageiro_erro() -> MensageiroPorta {
   MensageiroPorta(
-    enviar: fn(_, _) { Error(erro.ErroComunicacao("fake")) },
-    enviar_citando: fn(_, _, _, _) { Error(erro.ErroComunicacao("fake")) },
+    enviar: fn(_, _) { Error(erro.comunicacao("fake")) },
+    enviar_citando: fn(_, _, _, _) { Error(erro.comunicacao("fake")) },
     reagir: fn(_, _, _, _) { Ok(Nil) },
   )
 }
@@ -128,7 +128,7 @@ pub fn envio_com_sessao_fora_do_ar_nao_gasta_tentativa_test() {
   let mensageiro =
     MensageiroPorta(
       enviar: fn(_, _) {
-        Error(erro.ErroComunicacao(
+        Error(erro.sessao_whatsapp(
           "whatsmeow retornou status 503 [whatsapp_logged_out]: sessão removida",
         ))
       },
@@ -232,7 +232,7 @@ pub fn falha_definitiva_devolve_erro_test() {
   let mensageiro =
     MensageiroPorta(
       enviar: fn(_, _) {
-        Error(erro.ErroComunicacao("telegram status 403: bot was blocked"))
+        Error(erro.entrega_recusada("telegram status 403: bot was blocked"))
       },
       enviar_citando: fn(_, _, _, _) { Ok(Nil) },
       reagir: fn(_, _, _, _) { Ok(Nil) },
@@ -388,7 +388,7 @@ pub fn resposta_longa_vira_uma_transacao_por_parte_test() {
     texto_em_tres_partes(),
     "7",
     fixtures.id("tg:42"),
-    mensageiro_partes(ref, "nenhuma", erro.ErroComunicacao("x")),
+    mensageiro_partes(ref, "nenhuma", erro.comunicacao("x")),
     transacoes_partes(ref),
   )
   |> should.be_ok
@@ -416,7 +416,7 @@ pub fn parte_que_falha_fica_na_fila_com_as_seguintes_test() {
     fixtures.id("tg:42"),
     transacao.RespostaIA,
     texto_em_tres_partes(),
-    mensageiro_partes(ref, "b", erro.ErroComunicacao("telegram status 502")),
+    mensageiro_partes(ref, "b", erro.comunicacao("telegram status 502")),
     transacoes_partes(ref),
   )
   |> should.be_ok
@@ -437,7 +437,7 @@ pub fn parte_que_nao_vai_chegar_descarta_as_seguintes_test() {
     fixtures.id("tg:42"),
     transacao.RespostaIA,
     texto_em_tres_partes(),
-    mensageiro_partes(ref, "b", erro.ErroComunicacao("telegram status 403")),
+    mensageiro_partes(ref, "b", erro.entrega_recusada("telegram status 403")),
     transacoes_partes(ref),
   )
   |> should.be_error

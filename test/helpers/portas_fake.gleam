@@ -33,10 +33,10 @@ import shell/tratador/base.{type Portas, Portas}
 pub fn ponte_inacessivel() -> PontePorta {
   let falha = "ponte fake inacessível"
   PontePorta(
-    checar_status: fn() { Error(erro.ErroComunicacao(falha)) },
-    pedir_codigo_pareamento: fn(_) { Error(falha) },
-    resetar_sessao: fn(_) { Error(falha) },
-    buscar_pagina: fn(_) { Error(erro.ErroComunicacao(falha)) },
+    checar_status: fn() { Error(erro.comunicacao(falha)) },
+    pedir_codigo_pareamento: fn(_) { Error(erro.comunicacao(falha)) },
+    resetar_sessao: fn(_) { Error(erro.comunicacao(falha)) },
+    buscar_pagina: fn(_) { Error(erro.comunicacao(falha)) },
   )
 }
 

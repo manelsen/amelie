@@ -2,13 +2,13 @@
 
 import core/acessibilidade
 import core/privacidade
+import core/prompt/montador
 import dominio/acao
 import dominio/config.{type Config}
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
-import dominio/mensagem.{
-  type Mensagem, type Turno, TurnoAssistente, TurnoUsuario,
-}
+import dominio/mensagem.{type Mensagem}
+import dominio/provedor.{type Provedor}
 import dominio/provedores_config
 import dominio/transacao.{RespostaTexto}
 import gleam/bool
@@ -136,7 +136,7 @@ pub fn resumir_historico(
 
   use resumo <- result.try(despachante_ia.gerar_texto(
     portas.despachante_ia,
-    prompt_resumo <> formatar_conversa(hist),
+    prompt_resumo <> montador.formatar_conversa(hist),
     [],
     cfg.provedor,
     cfg.modelo,
@@ -148,7 +148,7 @@ pub fn resumir_historico(
     True -> {
       use _ <- result.try(portas.historico.limpar(chat_id))
       portas.historico.adicionar(chat_id, [
-        TurnoUsuario("Contexto anterior resumido: " <> resumo_limpo),
+        mensagem.TurnoUsuario("Contexto anterior resumido: " <> resumo_limpo),
       ])
     }
     False -> Ok(Nil)
@@ -157,35 +157,32 @@ pub fn resumir_historico(
   responder(chat_id, "📝 *Resumo da conversa:*\n\n" <> resumo_limpo, portas)
 }
 
-fn formatar_conversa(hist: List(Turno)) -> String {
-  hist
-  |> list.map(fn(t) {
-    case t {
-      TurnoUsuario(c) -> "Usuário: " <> c
-      TurnoAssistente(c) -> "Amélie: " <> c
-    }
-  })
-  |> string.join("\n")
-}
-
 pub fn alterar_modelo(
   chat_id: IdChat,
-  provedor: String,
+  prov: Provedor,
   modelo: String,
   msg: Mensagem,
   cfg: Config,
   portas: Portas,
 ) -> Result(Nil, Erro) {
   case
-    provedores_config.validar_modelo(portas.provedores_config, provedor, modelo)
+    provedores_config.validar_modelo_provedor(
+      portas.provedores_config,
+      prov,
+      modelo,
+    )
   {
-    Ok(provedor_valido) -> {
-      let nova = config.Config(..cfg, provedor: provedor_valido, modelo: modelo)
+    Ok(Nil) -> {
+      let nova = config.Config(..cfg, provedor: prov, modelo: modelo)
       use _ <- result.try(portas.config.salvar(nova))
       entregar(
         chat_id,
         RespostaTexto,
-        "Modelo alterado: `" <> provedor <> "/" <> modelo <> "`",
+        "Modelo alterado: `"
+          <> provedor.para_string(prov)
+          <> "/"
+          <> modelo
+          <> "`",
         msg,
         portas,
       )

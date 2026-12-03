@@ -220,3 +220,28 @@ pub fn montar_para_documento_inclui_regras_acessibilidade_e_financeiras_test() {
   string.contains(prompt, "Descrição do documento") |> should.be_true
   string.contains(prompt, "Fim da descrição") |> should.be_true
 }
+
+pub fn formatar_conversa_formata_turnos_em_linhas_test() {
+  let texto =
+    montador.formatar_conversa([
+      mensagem.TurnoUsuario("oi"),
+      mensagem.TurnoAssistente("olá"),
+    ])
+  texto |> should.equal("Usuário: oi\nAmélie: olá")
+}
+
+pub fn delimitadores_e_prefixo_sistema_consistentes_test() {
+  let cfg = fixtures.config_com_prompt()
+  [
+    montador.montar_para_legenda(cfg),
+    montador.montar_para_sticker(cfg, None),
+    montador.montar_para_sticker_animado(cfg, None),
+    montador.montar_para_video(cfg, None),
+  ]
+  |> list.each(fn(p) {
+    string.starts_with(p, "Você é um assistente de testes.\n\n")
+    |> should.be_true
+    string.contains(p, "Inicie sua resposta exatamente com \"")
+    |> should.be_true
+  })
+}

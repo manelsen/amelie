@@ -162,7 +162,9 @@ pub fn video_com_falha_na_ia_apaga_upload_e_so_avisa_test() {
   let ia =
     IAPorta(
       ..portas_fake.ia_ok("não deveria ser entregue"),
-      processar_video: fn(_, _, _) { Error(erro.ErroIA("modelo indisponível")) },
+      processar_video: fn(_, _, _) {
+        Error(erro.ia_servico("modelo indisponível"))
+      },
       deletar_arquivo: fn(uri) {
         process.send(apagados, uri)
         Ok(Nil)
@@ -196,8 +198,8 @@ pub fn aviso_de_falha_fica_auditado_para_reenvio_test() {
   let ctx =
     fila_midia.Contexto(
       ..contexto(
-        portas_fake.ia_erro(erro.ErroIA("bloqueado")),
-        portas_fake.mensageiro_erro(erro.ErroComunicacao("offline")),
+        portas_fake.ia_erro(erro.ia_invalida("bloqueado")),
+        portas_fake.mensageiro_erro(erro.comunicacao("offline")),
         portas_fake.historico_vazio(),
         portas_fake.video_contexto_noop(),
       ),
@@ -221,7 +223,7 @@ pub fn falha_da_ia_avisa_usuario_e_nao_grava_historico_test() {
   let msg = fixtures.mensagem_imagem()
   let ctx =
     contexto(
-      portas_fake.ia_erro(erro.ErroIA("bloqueado")),
+      portas_fake.ia_erro(erro.ia_invalida("bloqueado")),
       portas_fake.mensageiro_capturar(envios),
       historico_capturar(turnos),
       portas_fake.video_contexto_noop(),
@@ -266,7 +268,7 @@ pub fn midia_com_falha_nao_conta_na_metrica_test() {
   let ctx =
     fila_midia.Contexto(
       ..contexto(
-        portas_fake.ia_erro(erro.ErroIA("bloqueado")),
+        portas_fake.ia_erro(erro.ia_invalida("bloqueado")),
         portas_fake.mensageiro_capturar(envios),
         portas_fake.historico_vazio(),
         portas_fake.video_contexto_noop(),

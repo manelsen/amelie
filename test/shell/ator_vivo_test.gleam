@@ -135,6 +135,6 @@ pub fn atores_nomeados_sem_dono_nao_geram_panic_test() {
     ctx,
   )
   |> should.equal(
-    Error(erro.ErroIA("fila de mídia temporariamente indisponível")),
+    Error(erro.ia_servico("fila de mídia temporariamente indisponível")),
   )
 }

@@ -154,11 +154,11 @@ pub fn primeira_parte_falha_sem_retentar_test() {
     ["a", "b"],
     fn(_, i) {
       process.send(tentativas, i)
-      Error(erro.ErroComunicacao("telegram status 502"))
+      Error(erro.comunicacao("telegram status 502"))
     },
     sem_espera,
   )
-  |> should.equal(Error(erro.ErroComunicacao("telegram status 502")))
+  |> should.equal(Error(erro.comunicacao("telegram status 502")))
   // Nada chegou: a fila offline pode reenviar tudo.
   process.receive(tentativas, 10) |> should.equal(Ok(0))
   process.receive(tentativas, 10) |> should.be_error
@@ -171,7 +171,7 @@ pub fn parte_seguinte_retenta_e_passa_test() {
     ["a", "b"],
     fn(_, i) {
       case i, process.receive(falhas, 0) {
-        1, Ok(Nil) -> Error(erro.ErroComunicacao("telegram status 502"))
+        1, Ok(Nil) -> Error(erro.comunicacao("telegram status 502"))
         _, _ -> Ok(Nil)
       }
     },
@@ -190,7 +190,7 @@ pub fn parte_seguinte_que_nao_passa_vira_envio_parcial_definitivo_test() {
         process.send(textos, texto)
         case i {
           0 -> Ok(Nil)
-          _ -> Error(erro.ErroComunicacao("telegram status 502"))
+          _ -> Error(erro.comunicacao("telegram status 502"))
         }
       },
       fn(ms) { process.send(esperas, ms) },

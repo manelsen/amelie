@@ -2,6 +2,8 @@ import dominio/id_chat.{type IdChat}
 import dominio/provedor.{type Provedor}
 import gleam/option.{type Option, None}
 
+pub const modelo_padrao = "gemini-3.5-flash-lite"
+
 pub type ModoDescricao {
   Curto
   Longo
@@ -29,7 +31,7 @@ pub fn padrao(chat_id: IdChat) -> Config {
   Config(
     chat_id: chat_id,
     provedor: provedor.Gemini,
-    modelo: "gemini-3.5-flash-lite",
+    modelo: modelo_padrao,
     historico_max: 50,
     prompt_sistema: None,
     audio_ativo: True,

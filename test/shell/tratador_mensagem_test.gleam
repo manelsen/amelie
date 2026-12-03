@@ -151,7 +151,7 @@ pub fn tratar_texto_falha_fica_na_fila_test() {
   }
   let portas =
     base.Portas(
-      mensageiro: portas_fake.mensageiro_erro(erro.ErroComunicacao("offline")),
+      mensageiro: portas_fake.mensageiro_erro(erro.comunicacao("offline")),
       despachante_ia: portas_fake.despachante_ia_ok("resposta esperada"),
       config: portas_fake.config_ok(fixtures.config_padrao()),
       historico: portas_fake.historico_vazio(),
@@ -211,7 +211,9 @@ pub fn tratar_erro_ia_retorna_erro_test() {
   let portas =
     base.Portas(
       mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_erro(erro.ErroIA("timeout")),
+      despachante_ia: portas_fake.despachante_ia_erro(erro.ia_transitoria(
+        "timeout",
+      )),
       config: portas_fake.config_ok(fixtures.config_padrao()),
       historico: portas_fake.historico_com_midia(),
       fila: fila,
@@ -625,7 +627,7 @@ pub fn falha_no_video_encerra_contexto_e_responde_sem_ele_test() {
   let ia_sem_video =
     ia_porta.IAPorta(
       ..portas_fake.ia_ok("resposta sem vídeo"),
-      processar_video: fn(_, _, _) { Error(erro.ErroIA("arquivo sumiu")) },
+      processar_video: fn(_, _, _) { Error(erro.ia_invalida("arquivo sumiu")) },
     )
   let portas =
     portas_com_video(

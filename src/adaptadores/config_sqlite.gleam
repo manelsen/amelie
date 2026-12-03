@@ -13,11 +13,11 @@ import logging
 import portas/config_porta.{type ConfigPorta, ConfigPorta}
 import sqlight
 
-const schema =
+fn schema() -> String {
   "CREATE TABLE IF NOT EXISTS configs (
   chat_id TEXT PRIMARY KEY,
   provedor TEXT NOT NULL DEFAULT 'gemini',
-  modelo TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
+  modelo TEXT NOT NULL DEFAULT '" <> config.modelo_padrao <> "',
   historico_max INTEGER NOT NULL DEFAULT 50,
   prompt_sistema TEXT NOT NULL DEFAULT '',
   audio_ativo INTEGER NOT NULL DEFAULT 1,
@@ -28,13 +28,14 @@ const schema =
   idioma TEXT NOT NULL DEFAULT 'pt-BR',
   modo_descricao TEXT NOT NULL DEFAULT 'curto'
 )"
+}
 
 pub fn criar(conn: sqlight.Connection) -> ConfigPorta {
   criar_par(sqlite_aux.uma(conn))
 }
 
 pub fn criar_par(conns: Conexoes) -> ConfigPorta {
-  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "config", schema)
+  let _ = sqlite_aux.aplicar_ddl(conns.escrita, "config", schema())
   let _ =
     sqlite_aux.aplicar_ddl(conns.escrita, "config_migracoes", schema_migracoes)
   // `criar` roda a cada boot, e a migração de modelo rodava junto: a troca
@@ -44,7 +45,9 @@ pub fn criar_par(conns: Conexoes) -> ConfigPorta {
   migrar_uma_vez(
     conns.escrita,
     "modelo_padrao_gemini_3_5_flash_lite",
-    "UPDATE configs SET modelo = 'gemini-3.5-flash-lite' WHERE provedor = 'gemini' AND modelo IN ('gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite')",
+    "UPDATE configs SET modelo = '"
+      <> config.modelo_padrao
+      <> "' WHERE provedor = 'gemini' AND modelo IN ('gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite')",
   )
   ConfigPorta(
     obter: fn(chat_id) { obter(conns, chat_id) },

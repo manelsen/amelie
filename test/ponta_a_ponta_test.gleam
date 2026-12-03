@@ -317,7 +317,7 @@ pub fn texto_solto_recebe_a_apresentacao_sem_chamar_a_ia_test() {
     montar(
       conn,
       ponte,
-      portas_fake.despachante_ia_erro(erro.ErroIA("não devia ser chamada")),
+      portas_fake.despachante_ia_erro(erro.ia_invalida("não devia ser chamada")),
     )
 
   chegar(webhook("M2", "Oi, tudo bem?"), portas)
@@ -337,7 +337,7 @@ pub fn comando_responde_sem_chamar_a_ia_test() {
     montar(
       conn,
       ponte,
-      portas_fake.despachante_ia_erro(erro.ErroIA("não devia ser chamada")),
+      portas_fake.despachante_ia_erro(erro.ia_invalida("não devia ser chamada")),
     )
 
   chegar(webhook("M5", ".ajuda"), portas)

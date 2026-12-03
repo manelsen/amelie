@@ -80,13 +80,26 @@ fn modelo_cmd(args: String, cfg: Config) -> List(Acao) {
     ]
     spec ->
       case string.split_once(spec, "/") {
-        Ok(#(provedor, modelo)) -> [
-          AlterarModelo(
-            chat_id: cfg.chat_id,
-            provedor: string.trim(provedor),
-            modelo: string.trim(modelo),
-          ),
-        ]
+        Ok(#(prov_texto, modelo)) -> {
+          let prov_limpo = string.trim(prov_texto)
+          case provedor.de_string(string.lowercase(prov_limpo)) {
+            Ok(prov) -> [
+              AlterarModelo(
+                chat_id: cfg.chat_id,
+                provedor: prov,
+                modelo: string.trim(modelo),
+              ),
+            ]
+            Error(Nil) -> [
+              EnviarResposta(
+                cfg.chat_id,
+                "Provedor desconhecido: `"
+                  <> prov_limpo
+                  <> "`. Use `gemini` ou `openrouter`.",
+              ),
+            ]
+          }
+        }
         Error(_) -> [
           EnviarResposta(
             cfg.chat_id,

@@ -1,3 +1,4 @@
+import dominio/erro
 import gleam/string
 import gleeunit/should
 import helpers/portas_fake
@@ -10,7 +11,9 @@ fn banco_ok() {
 }
 
 fn banco_fora() {
-  ArmazenamentoPorta(verificar: fn() { Error("disk I/O error") })
+  ArmazenamentoPorta(verificar: fn() {
+    Error(erro.ErroBancoDados("disk I/O error"))
+  })
 }
 
 pub fn saude_detalhada_com_tudo_no_ar_test() {
