@@ -1,5 +1,7 @@
 # Amélie: Assistente Acessível de Inteligência Artificial para WhatsApp e Telegram
 
+> **Versão atual:** [`v1.0.0`](CHANGELOG.md) — Release oficial estável.
+
 A **Amélie** é uma assistente virtual de inteligência artificial que vive no WhatsApp e no Telegram, pensada desde o início para promover a autonomia, a inclusão e o acesso à informação de **pessoas com deficiência**.
 
 Seja você uma pessoa cega, com baixa visão, surda, ensurdecida, neurodivergente ou com mobilidade reduzida, a Amélie transforma mídias visuais e auditivas em formatos acessíveis e fáceis de compreender diretamente no seu aplicativo de mensagens favorito.
@@ -33,8 +35,8 @@ Figurinhas de aplicativos costumam ser inacessíveis para leitores de tela. A Am
 ### 5. Leitura e resumo de documentos
 Encaminhe arquivos em formato PDF ou texto. A Amélie lê o material e envia um resumo estruturado em tópicos, facilitando o estudo e o trabalho no celular.
 
-### 6. Conversa em texto e tira-dúvidas
-A Amélie responde perguntas gerais, ajuda a redigir textos, tira dúvidas do dia a dia e dialoga em linguagem clara e amigável.
+### 6. Perguntas sobre mídias e leitura de links
+A Amélie tem foco estrito em acessibilidade e análise de mídias. Você pode fazer perguntas de acompanhamento sobre imagens, áudios, documentos e vídeos enviados na conversa (incluindo follow-up sobre o vídeo recém-enviado) ou enviar links públicos de artigos para leitura limpa. Mensagens de texto soltas sem contexto de mídia recebem uma orientação curta para enviar o arquivo desejado.
 
 ---
 
@@ -54,6 +56,7 @@ Para usar a Amélie, basta adicioná-la aos seus contatos e enviar mensagens. El
 ### Comandos de ajuda e configuração
 
 - `.ajuda` ou `/ajuda`: Envia uma mensagem com a lista de todos os comandos e suas funções.
+- `.resumo` ou `/resumo`: Resume a conversa recente e compacta o histórico.
 - `.cego` ou `/cego`: Ativa o modo de acessibilidade com audiodescrição minuciosa de imagens.
 - `.curto` ou `/curto`: Configura a assistente para enviar descrições diretas, objetivas e concisas.
 - `.longo` ou `/longo`: Configura a assistente para enviar descrições detalhadas e aprofundadas.
@@ -72,14 +75,16 @@ Se você preferir ligar ou desligar o processamento de certos arquivos na conver
 ### Comandos avançados de inteligência artificial
 
 - `.modelo` ou `/modelo`: Informa qual motor de inteligência artificial e modelo estão ativos na sua conversa.
-- `.modelo provedor/modelo`: Troca o modelo utilizado (por exemplo: `.modelo gemini/gemini-2.5-pro` ou `.modelo gemini/gemini-3.5-flash-lite`).
+- `.modelo provedor/modelo`: Troca o provedor e o modelo utilizados (restrito ao administrador; por exemplo, `.modelo gemini/gemini-2.5-pro` ou `.modelo gemini/gemini-3.5-flash-lite`).
 
 ### Comandos de administração remota (Telegram)
 
 Para o mantenedor configurado em `TELEGRAM_ADMIN_CHAT_ID`:
-- `/status`: Exibe a saúde das conexões (WhatsApp e Telegram), métricas do runtime BEAM (uso de RAM e contagem de processos) e total de mensagens processadas.
+- `/status`: Exibe a saúde das conexões (WhatsApp e Telegram), métricas do runtime BEAM (uso de RAM, disco e contagem de processos) e total de mensagens processadas.
 - `/reset_whatsapp`: Reinicia e limpa com segurança a sessão do WhatsApp sem interromper o serviço.
 - `/parear <numero>`: Gera e envia um novo código de pareamento do WhatsApp diretamente no Telegram.
+- `/unban <chat_id>`: Remove a quarentena/bloqueio anti-spam de um chat ou número.
+- `/spammers`: Lista os incidentes recentes e os chats com mais ocorrências de anti-spam.
 
 ---
 
@@ -88,7 +93,7 @@ Para o mantenedor configurado em `TELEGRAM_ADMIN_CHAT_ID`:
 1. **Fotos de documentos:** Ao enviar fotos de contas, cartas ou embalagens, tire a foto com boa iluminação e envie. A Amélie lerá todos os textos visíveis, na ordem em que aparecem.
 2. **Identificação de objetos:** Se você tiver dúvida sobre uma roupa, cor ou objeto na sua casa, tire uma foto e pergunte: "Qual é a cor desta blusa?" ou "O que está escrito neste remédio?".
 3. **Áudios longos:** Se receber um áudio longo que não puder ouvir no momento, encaminhe para a Amélie para receber o texto pronto para leitura.
-4. **Grupos:** Se a Amélie for adicionada a um grupo no WhatsApp, ela responderá apenas quando for mencionada com `@Amélie`. No Telegram, grupos são estritamente rejeitados para preservar a privacidade individual.
+4. **Conversas privadas apenas:** Para preservar a privacidade individual, a Amélie atende exclusivamente conversas privadas nos dois canais. No WhatsApp ela sai automaticamente se for adicionada a um grupo; no Telegram grupos são recusados.
 
 ---
 
@@ -107,6 +112,7 @@ A Amélie é um software livre e de código aberto, projetado para operar com al
 
 Consulte a documentação técnica especializada nos seguintes arquivos:
 
+- [CHANGELOG.md](CHANGELOG.md): Histórico oficial de versões e notas da release `v1.0.0`.
 - [DEPLOYMENT.md](DEPLOYMENT.md): Guia passo a passo de deploy com Docker Compose, configuração de variáveis de ambiente (`.env`), volumes persistentes, pareamento e backup.
 - [ROADMAP.md](ROADMAP.md): Estado atual de validação do projeto, histórico de testes automatizados e prioridades de engenharia.
 - [GEMINI.md](GEMINI.md): Especificação técnica detalhada das portas, adaptadores, filas de mídia e convenções de código.

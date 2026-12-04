@@ -1,5 +1,5 @@
 name = "amelie"
-version = "0.1.0"
+version = "1.0.0"
 target = "erlang"
 description = "Amélie — Assistente acessível de IA para WhatsApp e Telegram em Gleam/BEAM"
 

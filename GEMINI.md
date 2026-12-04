@@ -4,6 +4,7 @@ Amélie is an intelligent WhatsApp assistant written in Gleam, targeting the Erl
 
 ## Project Overview
 
+- **Version:** `1.0.0` (see [CHANGELOG.md](CHANGELOG.md))
 - **Purpose:** Multimodal WhatsApp assistant capable of processing text, images, audio, video, documents, and stickers.
 - **Architecture:** Ports & Adapters (Hexagonal Architecture).
 - **Core Technologies:**
