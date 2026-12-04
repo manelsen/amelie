@@ -1,38 +1,18 @@
 -module(amelie_ffi).
 -include_lib("kernel/include/file.hrl").
--export([read_file/1, get_env/1, now_ms/0,
-         sha256_hex/1, memoria_total_mb/0, memoria_processos_mb/0,
-         contagem_processos/0, upload_file/3, upload_bytes/3,
-         strip_timestamps/1, video_tem_audio/1,
-         constant_time_equal/2, validate_bridge_media/1, read_bridge_media/1,
-         cache_key/3, write_private_media/1, limpar_midias_antigas/1,
-         delete_file/1, ensure_applications_started/0, safe_mime/1,
+-export([get_env/1, now_ms/0,
+         memoria_total_mb/0, memoria_processos_mb/0,
+         contagem_processos/0, post_multipart_gemini/4,
+         video_tem_audio/1,
+         validate_bridge_media/1, read_bridge_media/1,
+         write_private_media/1, limpar_midias_antigas/1,
+         delete_file/1, ensure_applications_started/0,
          criar_vagas/1, reservar_vaga/1, liberar_vaga/1, criar_e_monitorar/1,
          criar_ligado_e_monitorar/1, sair_falha_tarefa/0]).
-
-%% Lê arquivo do disco.
-%% Retorna {ok, Binary} | {error, Binary} — Result(BitArray, String) no Gleam.
-read_file(Path) ->
-    case file:read_file(Path) of
-        {ok, Bin} -> {ok, Bin};
-        {error, Reason} -> {error, atom_to_binary(Reason, utf8)}
-    end.
 
 %% Retorna timestamp atual em milissegundos.
 now_ms() ->
     erlang:system_time(millisecond).
-
-%% SHA-256 do dado como string hexadecimal minúscula.
-sha256_hex(Data) ->
-    Hash = crypto:hash(sha256, Data),
-    string:lowercase(binary:encode_hex(Hash)).
-
-%% Serialização estrutural inclui TODOS os argumentos que chegam ao provedor.
-cache_key(Prompt, History, Model) ->
-    sha256_hex(term_to_binary({cache_v2, Prompt, History, Model})).
-
-constant_time_equal(A, B) ->
-    crypto:hash_equals(crypto:hash(sha256, A), crypto:hash(sha256, B)).
 
 %% Nunca aceita caminhos arbitrários do payload nem links no spool privado.
 validate_bridge_media(Path) when is_binary(Path) ->
@@ -98,11 +78,11 @@ write_private_media(_) -> {error, <<"mídia excede 50 MiB"/utf8>>}.
 read_bridge_media(Path) ->
     case validate_bridge_media(Path) of
         {ok, Path} ->
-            case read_file(Path) of
+            case file:read_file(Path) of
                 {ok, Data} ->
                     _ = file:delete(Path),
                     {ok, Data};
-                Error -> Error
+                {error, Reason} -> {error, atom_to_binary(Reason, utf8)}
             end;
         Error -> Error
     end.
@@ -183,50 +163,31 @@ ensure_applications_started() ->
     {ok, _} = application:ensure_all_started(ssl),
     nil.
 
-%% Faz upload multipart de arquivo para a Gemini File API.
-%% Retorna {ok, ResponseBody} | {error, Reason}.
-upload_file(ApiKey, FilePath, RawMimeType) ->
-    case file:read_file(FilePath) of
-        {error, Reason} -> {error, atom_to_binary(Reason, utf8)};
-        {ok, FileData} -> upload_bytes(ApiKey, FileData, RawMimeType)
-    end.
-
-%% Envia dados já em memória à File API do Gemini, sem passar pelo disco.
-upload_bytes(ApiKey, FileData, RawMimeType) ->
-    %% O MIME vem do remetente (WhatsApp ou Telegram) e é concatenado no JSON
-    %% e no cabeçalho do multipart: só passa se for tipo/subtipo simples.
-    MimeType = safe_mime(RawMimeType),
-    Boundary = "gc0p4Jq0M2Yt08jU534c0p",
-    BoundaryBin = list_to_binary(Boundary),
-    MetaJson = iolist_to_binary([
-        <<"{\"file\":{\"mimeType\":\"">>, MimeType, <<"\"}}">>
-    ]),
-    Body = iolist_to_binary([
-        <<"--">>, BoundaryBin, <<"\r\n">>,
-        <<"Content-Type: application/json; charset=utf-8\r\n\r\n">>,
-        MetaJson, <<"\r\n">>,
-        <<"--">>, BoundaryBin, <<"\r\n">>,
-        <<"Content-Type: ">>, MimeType, <<"\r\n\r\n">>,
-        FileData, <<"\r\n">>,
-        <<"--">>, BoundaryBin, <<"--\r\n">>
-    ]),
-    %% A chave vai no cabeçalho, nunca na URL: URL aparece em logs e erros.
-    URL = "https://generativelanguage.googleapis.com/upload/v1beta/files",
-    Headers = [{"x-goog-upload-protocol", "multipart"},
-               {"x-goog-api-key", binary_to_list(ApiKey)}],
-    ContentType = "multipart/related; boundary=" ++ Boundary,
-    Opts = [{timeout, 120000}, {connect_timeout, 10000},
-            {autoredirect, false},
-            {ssl, [{verify, verify_peer}, {cacerts, public_key:cacerts_get()},
-                   {server_name_indication, "generativelanguage.googleapis.com"},
-                   {customize_hostname_check, [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]}]}],
-    case httpc:request(post, {URL, Headers, ContentType, Body}, Opts, []) of
-        {ok, {{_, 200, _}, _, RespBody}} ->
-            {ok, list_to_binary(RespBody)};
-        {ok, {{_, Status, _}, _, RespBody}} ->
+%% Envia corpo multipart já montado em Gleam para a Gemini File API.
+%% Usa body_format=binary para retornar binário UTF-8 sem corromper caracteres multibyte.
+post_multipart_gemini(UrlBin, ApiKeyBin, ContentTypeBin, BodyBin) ->
+    Url = binary_to_list(UrlBin),
+    Headers = [
+        {"x-goog-upload-protocol", "multipart"},
+        {"x-goog-api-key", binary_to_list(ApiKeyBin)}
+    ],
+    ContentType = binary_to_list(ContentTypeBin),
+    BaseOpts = [{timeout, 120000}, {connect_timeout, 10000}, {autoredirect, false}],
+    Opts = case binary:match(UrlBin, <<"https://">>) of
+        {0, 8} ->
+            [{ssl, [{verify, verify_peer}, {cacerts, public_key:cacerts_get()},
+                    {server_name_indication, "generativelanguage.googleapis.com"},
+                    {customize_hostname_check, [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]}]}
+             | BaseOpts];
+        _ -> BaseOpts
+    end,
+    case httpc:request(post, {Url, Headers, ContentType, BodyBin}, Opts, [{body_format, binary}]) of
+        {ok, {{_, 200, _}, _, RespBin}} ->
+            {ok, RespBin};
+        {ok, {{_, Status, _}, _, RespBin}} ->
             Msg = iolist_to_binary([
                 <<"upload status ">>, integer_to_list(Status),
-                <<": ">>, list_to_binary(RespBody)
+                <<": ">>, RespBin
             ]),
             {error, Msg};
         {error, Reason} ->
@@ -234,22 +195,7 @@ upload_bytes(ApiKey, FileData, RawMimeType) ->
             {error, Msg}
     end.
 
-%% Normaliza (sem parâmetros, minúsculas) e aceita só MIME no formato
-%% tipo/subtipo com caracteres de token. Qualquer outra coisa vira
-%% application/octet-stream. Mesma regra de sanitizeMime na ponte Go.
-safe_mime(Raw) when is_binary(Raw) ->
-    [Base | _] = binary:split(Raw, <<";">>),
-    Mime = string:lowercase(string:trim(Base)),
-    case byte_size(Mime) =< 127 andalso
-         re:run(Mime, <<"^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$">>,
-                [{capture, none}]) =:= match of
-        true -> Mime;
-        false -> <<"application/octet-stream">>
-    end;
-safe_mime(_) ->
-    <<"application/octet-stream">>.
-
-%% Lê variável de ambiente.
+%% Lê variável de ambiente preservando Unicode (utf8/latin1).
 %% Retorna {ok, Binary} | {error, nil} — Result(String, Nil) no Gleam.
 get_env(Name) ->
     NameChars = unicode:characters_to_list(Name, utf8),
@@ -267,11 +213,6 @@ get_env(Name) ->
                     end
             end
     end.
-
-%% Remove timestamps MM:SS ou HH:MM:SS (com espaço opcional ao redor).
-strip_timestamps(Text) ->
-    {ok, Re} = re:compile(<<"\\s*\\d{1,2}:\\d{2}(?::\\d{2})?\\s*">>),
-    re:replace(Text, Re, <<" ">>, [global, {return, binary}]).
 
 %% Verifica se o arquivo de vídeo possui faixa/stream de áudio.
 %% Executa em processo efêmero dedicado para nunca poluir a mailbox
@@ -319,7 +260,6 @@ ffprobe_wait(Port, Acc, Deadline) ->
         catch port_close(Port),
         false
     end.
-
 
 %% Contador isolado de vagas por instância: um atomics sem estado global.
 criar_vagas(Max) when is_integer(Max), Max >= 0 ->

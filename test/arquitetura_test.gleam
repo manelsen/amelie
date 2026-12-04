@@ -1,6 +1,5 @@
-//// Guarda das camadas do hexágono. Lê os imports de `src/` e falha se algum
-//// módulo depender de uma camada que a tabela do CLAUDE.md não permite, ou se
-//// uma biblioteca de infraestrutura aparecer fora dos adaptadores.
+//// Guarda das camadas do hexágono. Lê os imports e diretivas `@external` de
+//// `src/` e falha se algum módulo violar as regras de dependência ou FFI.
 
 import gleam/list
 import gleam/string
@@ -11,16 +10,21 @@ const camadas = ["dominio", "portas", "core", "adaptadores", "shell"]
 /// Único módulo fora das camadas: monta adaptadores e portas.
 const ponto_de_entrada = "amelie"
 
-/// Bibliotecas que falam com o mundo de fora (banco, servidor e cliente HTTP).
-/// Só os adaptadores e o ponto de entrada podem importá-las.
-const infraestrutura = ["sqlight", "mist", "gleam/httpc"]
+const arquivos_external_permitidos = [
+  "src/adaptadores/gemini_upload.gleam",
+  "src/adaptadores/whatsmeow_webhook.gleam",
+  "src/shell/arquivos_temporarios.gleam",
+  "src/shell/ator_vivo.gleam",
+  "src/shell/sistema.gleam",
+  "src/shell/tarefa_isolada.gleam",
+]
 
 fn camadas_permitidas(camada: String) -> List(String) {
   case camada {
     "dominio" -> ["dominio"]
     "portas" -> ["dominio"]
     "core" -> ["core", "dominio"]
-    "adaptadores" -> ["adaptadores", "dominio", "portas"]
+    "adaptadores" -> ["adaptadores", "core", "dominio", "portas"]
     "shell" -> ["shell", "core", "dominio", "portas"]
     // Módulo solto fora das camadas: não pode depender de nenhuma.
     _ -> []
@@ -34,26 +38,51 @@ fn camada_de(modulo: String) -> String {
   }
 }
 
-fn e_infraestrutura(importado: String) -> Bool {
-  list.any(infraestrutura, fn(lib) {
+fn bibliotecas_bloqueadas(camada: String, e_entrada: Bool) -> List(String) {
+  case e_entrada, camada {
+    True, _ -> []
+    False, "dominio" | False, "portas" | False, "core" -> [
+      "sqlight", "mist", "gleam/httpc", "simplifile", "dot_env", "logging",
+      "gleam/erlang", "gleam/otp",
+    ]
+    False, "shell" -> [
+      "sqlight", "mist", "gleam/httpc", "simplifile", "dot_env",
+    ]
+    False, "adaptadores" -> ["dot_env"]
+    False, _ -> ["sqlight", "mist", "gleam/httpc", "simplifile", "dot_env"]
+  }
+}
+
+fn e_biblioteca_bloqueada(importado: String, bloqueadas: List(String)) -> Bool {
+  list.any(bloqueadas, fn(lib) {
     importado == lib || string.starts_with(importado, lib <> "/")
   })
 }
 
-/// Linhas `import` de código, ignorando as que estão dentro de uma string de
-/// várias linhas.
-fn imports(fonte: String) -> List(String) {
-  let #(achados, _) =
+/// Linhas `import` e ocorrência de `@external(` fora de strings e comentários.
+fn escanear_codigo(fonte: String) -> #(List(String), Bool) {
+  let #(achados, tem_external, _) =
     string.split(fonte, "\n")
-    |> list.fold(#([], False), fn(estado, linha) {
-      let #(achados, em_string) = estado
-      let achados = case em_string, string.trim_start(linha) {
-        False, "import " <> resto -> [modulo_importado(resto), ..achados]
+    |> list.fold(#([], False, False), fn(estado, linha) {
+      let #(achados, tem_ext, em_string) = estado
+      let aparada = string.trim_start(linha)
+      let comentada = !em_string && string.starts_with(aparada, "//")
+      let achados = case !em_string && !comentada, aparada {
+        True, "import " <> resto -> [modulo_importado(resto), ..achados]
         _, _ -> achados
       }
-      #(achados, termina_em_string(string.to_graphemes(linha), em_string))
+      let tem_ext =
+        tem_ext
+        || {
+          !em_string && !comentada && string.starts_with(aparada, "@external(")
+        }
+      #(
+        achados,
+        tem_ext,
+        termina_em_string(string.to_graphemes(linha), em_string),
+      )
     })
-  list.reverse(achados)
+  #(list.reverse(achados), tem_external)
 }
 
 fn modulo_importado(resto: String) -> String {
@@ -86,7 +115,7 @@ fn trim_import(modulo: String) -> String {
   }
 }
 
-/// Lista "arquivo: import proibido" para cada violação encontrada.
+/// Lista "arquivo: import proibido" ou "arquivo: @external" para cada violação.
 pub fn violacoes(arquivo: String, fonte: String) -> List(String) {
   let modulo =
     arquivo
@@ -94,21 +123,28 @@ pub fn violacoes(arquivo: String, fonte: String) -> List(String) {
     |> string.replace(".gleam", "")
   let camada = camada_de(modulo)
   let e_entrada = modulo == ponto_de_entrada
-  // Só o módulo `amelie` em si monta tudo; um `amelie/x` não.
   let permitidas = case e_entrada {
     True -> camadas
     False -> camadas_permitidas(camada)
   }
-  imports(fonte)
-  |> list.filter(fn(importado) {
-    let alvo = camada_de(importado)
-    case importado == ponto_de_entrada || list.contains(camadas, alvo) {
-      True -> !list.contains(permitidas, alvo)
-      False ->
-        e_infraestrutura(importado) && !e_entrada && camada != "adaptadores"
-    }
-  })
-  |> list.map(fn(importado) { arquivo <> ": " <> importado })
+  let bloqueadas = bibliotecas_bloqueadas(camada, e_entrada)
+  let #(lista_imports, tem_external) = escanear_codigo(fonte)
+
+  let violacoes_imports =
+    lista_imports
+    |> list.filter(fn(importado) {
+      let alvo = camada_de(importado)
+      case importado == ponto_de_entrada || list.contains(camadas, alvo) {
+        True -> !list.contains(permitidas, alvo)
+        False -> e_biblioteca_bloqueada(importado, bloqueadas)
+      }
+    })
+    |> list.map(fn(importado) { arquivo <> ": " <> importado })
+
+  case tem_external && !list.contains(arquivos_external_permitidos, arquivo) {
+    True -> list.append(violacoes_imports, [arquivo <> ": @external"])
+    False -> violacoes_imports
+  }
 }
 
 pub fn camadas_respeitadas_test() {
@@ -184,4 +220,45 @@ pub fn guarda_acusa_import_com_espacos_extras_test() {
 pub fn guarda_nao_estende_a_excecao_a_submodulos_da_entrada_test() {
   assert violacoes("src/amelie/utilitarios.gleam", "import adaptadores/x\n")
     == ["src/amelie/utilitarios.gleam: adaptadores/x"]
+}
+
+pub fn guarda_bloqueia_efeitos_e_external_em_camadas_puras_test() {
+  let fonte =
+    "import simplifile\nimport dot_env\nimport logging\nimport gleam/erlang/process\nimport gleam/otp/actor\n@external(erlang, \"x\", \"y\")\nfn foo() -> Nil\n"
+  assert violacoes("src/core/x.gleam", fonte)
+    == [
+      "src/core/x.gleam: simplifile",
+      "src/core/x.gleam: dot_env",
+      "src/core/x.gleam: logging",
+      "src/core/x.gleam: gleam/erlang/process",
+      "src/core/x.gleam: gleam/otp/actor",
+      "src/core/x.gleam: @external",
+    ]
+  assert violacoes("src/dominio/x.gleam", "import logging\n")
+    == ["src/dominio/x.gleam: logging"]
+}
+
+pub fn guarda_bloqueia_simplifile_e_dot_env_no_shell_test() {
+  assert violacoes("src/shell/x.gleam", "import simplifile\nimport dot_env\n")
+    == ["src/shell/x.gleam: simplifile", "src/shell/x.gleam: dot_env"]
+}
+
+pub fn guarda_bloqueia_external_fora_da_fronteira_e_libera_permitidos_test() {
+  let com_external = "@external(erlang, \"a\", \"b\")\nfn f() -> Nil\n"
+  assert violacoes("src/shell/fila_midia.gleam", com_external)
+    == ["src/shell/fila_midia.gleam: @external"]
+  assert violacoes("src/adaptadores/gemini_http.gleam", com_external)
+    == ["src/adaptadores/gemini_http.gleam: @external"]
+  assert violacoes("src/amelie.gleam", com_external)
+    == ["src/amelie.gleam: @external"]
+  assert violacoes("src/shell/sistema.gleam", com_external) == []
+  assert violacoes("src/adaptadores/gemini_upload.gleam", com_external) == []
+}
+
+pub fn guarda_permite_adaptador_importar_core_test() {
+  assert violacoes(
+      "src/adaptadores/telegram_http.gleam",
+      "import core/telegram_html\n",
+    )
+    == []
 }

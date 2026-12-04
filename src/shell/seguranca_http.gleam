@@ -1,3 +1,4 @@
+import gleam/crypto
 import gleam/http
 import gleam/http/request.{type Request}
 import shell/sistema
@@ -30,5 +31,8 @@ pub fn autorizar_webhook(
   }
 }
 
-@external(erlang, "amelie_ffi", "constant_time_equal")
-fn comparar_tokens(a: String, b: String) -> Bool
+fn comparar_tokens(a: String, b: String) -> Bool {
+  let hash_a = crypto.hash(crypto.Sha256, <<a:utf8>>)
+  let hash_b = crypto.hash(crypto.Sha256, <<b:utf8>>)
+  crypto.secure_compare(hash_a, hash_b)
+}
