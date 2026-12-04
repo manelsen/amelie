@@ -5,10 +5,13 @@
 
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Conteudo, type Mensagem, Mensagem}
-import gleam/erlang/process
+import gleam/erlang/process.{type Subject}
+import gleam/erlang/reference.{type Reference}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/otp/actor
+import gleam/otp/supervision
 import gleam/string
 import logging
 import portas/telegram_porta.{
@@ -22,61 +25,128 @@ import shell/sistema
 import shell/tratador/base.{type Portas}
 import shell/tratador_mensagem
 
+pub type PollerTelegram =
+  Subject(MensagemPoller)
+
+pub type MensagemPoller {
+  CicloPolling(marca: Reference)
+}
+
+pub type ConfigPoller {
+  ConfigPoller(api: TelegramPorta, portas: Portas, atrasadas: FilaAtrasadas)
+}
+
+type EstadoPoller {
+  EstadoPoller(
+    cfg: ConfigPoller,
+    offset: Int,
+    destino: Subject(MensagemPoller),
+    tick_esperado: Reference,
+  )
+}
+
 pub fn iniciar(
   api: TelegramPorta,
   portas: Portas,
   atrasadas: FilaAtrasadas,
 ) -> Nil {
-  logging.log(logging.Info, "Iniciando Telegram poller (long polling)...")
-  sistema.disparar(fn() { loop(api, 0, portas, atrasadas) })
+  let _ = iniciar_actor(ConfigPoller(api:, portas:, atrasadas:), None)
+  Nil
 }
 
-fn loop(
-  api: TelegramPorta,
-  offset: Int,
-  portas: Portas,
-  atrasadas: FilaAtrasadas,
-) -> Nil {
-  case api.obter_updates(offset) {
-    NovosUpdates(updates) -> {
-      case updates {
-        [] -> Nil
-        _ ->
+pub fn iniciar_actor(
+  cfg: ConfigPoller,
+  name: Option(process.Name(MensagemPoller)),
+) -> Result(actor.Started(PollerTelegram), actor.StartError) {
+  logging.log(logging.Info, "Iniciando Telegram poller (long polling)...")
+  let marca = reference.new()
+  let builder =
+    actor.new_with_initialiser(1000, fn(eu) {
+      let destino = case name {
+        Some(n) -> process.named_subject(n)
+        None -> eu
+      }
+      process.send_after(destino, 0, CicloPolling(marca))
+      EstadoPoller(cfg:, offset: 0, destino:, tick_esperado: marca)
+      |> actor.initialised
+      |> actor.returning(destino)
+      |> Ok
+    })
+    |> actor.on_message(tratar_poller)
+
+  let builder = case name {
+    Some(n) -> actor.named(builder, n)
+    None -> builder
+  }
+
+  actor.start(builder)
+}
+
+pub fn supervisionado(
+  name: process.Name(MensagemPoller),
+  cfg: ConfigPoller,
+) -> supervision.ChildSpecification(PollerTelegram) {
+  supervision.worker(fn() { iniciar_actor(cfg, Some(name)) })
+}
+
+fn tratar_poller(
+  estado: EstadoPoller,
+  msg: MensagemPoller,
+) -> actor.Next(EstadoPoller, MensagemPoller) {
+  case msg {
+    CicloPolling(marca) if marca == estado.tick_esperado -> {
+      let proxima = reference.new()
+      case estado.cfg.api.obter_updates(estado.offset) {
+        NovosUpdates(updates) -> {
+          case updates {
+            [] -> Nil
+            _ ->
+              logging.log(
+                logging.Info,
+                "Telegram poller recebeu "
+                  <> int.to_string(list.length(updates))
+                  <> " updates",
+              )
+          }
+          let novo_offset =
+            processar_updates(
+              updates,
+              estado.offset,
+              estado.cfg.api,
+              estado.cfg.portas,
+              estado.cfg.atrasadas,
+            )
+          process.send_after(estado.destino, 0, CicloPolling(proxima))
+          actor.continue(
+            EstadoPoller(..estado, offset: novo_offset, tick_esperado: proxima),
+          )
+        }
+        WebhookAtivo -> {
           logging.log(
             logging.Info,
-            "Telegram poller recebeu "
-              <> int.to_string(list.length(updates))
-              <> " updates",
+            "Telegram poller: webhook ativo, polling desativado.",
           )
+          actor.continue(estado)
+        }
+        OutraInstancia -> {
+          logging.log(
+            logging.Warning,
+            "Telegram poller: conflito 409 (outra instância ativa). Aguardando 5s...",
+          )
+          process.send_after(estado.destino, 5000, CicloPolling(proxima))
+          actor.continue(EstadoPoller(..estado, tick_esperado: proxima))
+        }
+        FalhaPolling(aviso, esperar_ms) -> {
+          case aviso {
+            Some(texto) -> logging.log(logging.Warning, texto)
+            None -> Nil
+          }
+          process.send_after(estado.destino, esperar_ms, CicloPolling(proxima))
+          actor.continue(EstadoPoller(..estado, tick_esperado: proxima))
+        }
       }
-      loop(
-        api,
-        processar_updates(updates, offset, api, portas, atrasadas),
-        portas,
-        atrasadas,
-      )
     }
-    WebhookAtivo ->
-      logging.log(
-        logging.Info,
-        "Telegram poller: webhook ativo, polling desativado.",
-      )
-    OutraInstancia -> {
-      logging.log(
-        logging.Warning,
-        "Telegram poller: conflito 409 (outra instância ativa). Aguardando 5s...",
-      )
-      process.sleep(5000)
-      loop(api, offset, portas, atrasadas)
-    }
-    FalhaPolling(aviso, esperar_ms) -> {
-      case aviso {
-        Some(texto) -> logging.log(logging.Warning, texto)
-        None -> Nil
-      }
-      process.sleep(esperar_ms)
-      loop(api, offset, portas, atrasadas)
-    }
+    CicloPolling(_) -> actor.continue(estado)
   }
 }
 

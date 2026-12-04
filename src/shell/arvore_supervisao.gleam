@@ -6,7 +6,7 @@
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
 import gleam/erlang/process.{type Subject}
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/static_supervisor
 import portas/mensageiro_porta.{type MensageiroPorta}
@@ -22,6 +22,8 @@ import shell/fila_midia
 import shell/fila_offline
 import shell/manutencao.{DependenciasManutencao}
 import shell/metricas
+import shell/receptor_telegram
+import shell/sistema
 
 pub type ProcessosSupervisionados {
   ProcessosSupervisionados(
@@ -35,6 +37,7 @@ pub type ProcessosSupervisionados {
     fila_atrasadas: fila_atrasadas.FilaAtrasadas,
     manutencao: Subject(manutencao.MensagemManutencao),
     anti_spam: Subject(anti_spam.MensagemAntiSpam),
+    poller_telegram: Option(receptor_telegram.PollerTelegram),
   )
 }
 
@@ -108,6 +111,35 @@ pub fn iniciar_com_manutencao(
   #(static_supervisor.Supervisor, ProcessosSupervisionados),
   actor.StartError,
 ) {
+  iniciar_aplicacao(
+    transacoes,
+    mensageiro,
+    ponte,
+    video_contexto,
+    deletar_arquivo_remoto,
+    intervalo_manutencao_ms,
+    None,
+    admin_chat_id,
+    None,
+  )
+}
+
+pub fn iniciar_aplicacao(
+  transacoes: TransacaoPorta,
+  mensageiro: MensageiroPorta,
+  ponte: PontePorta,
+  video_contexto: VideoContextoPorta,
+  deletar_arquivo_remoto: fn(String) -> Result(Nil, Erro),
+  intervalo_manutencao_ms: Int,
+  intervalo_offline_ms: Option(Int),
+  admin_chat_id: Option(IdChat),
+  montar_poller_telegram: Option(
+    fn(ProcessosSupervisionados) -> receptor_telegram.ConfigPoller,
+  ),
+) -> Result(
+  #(static_supervisor.Supervisor, ProcessosSupervisionados),
+  actor.StartError,
+) {
   let name_cb_gemini = process.new_name("amelie_cb_gemini")
   let name_cb_openrouter = process.new_name("amelie_cb_openrouter")
   let name_cache_gemini = process.new_name("amelie_cache_gemini")
@@ -122,6 +154,12 @@ pub fn iniciar_com_manutencao(
   let name_fila_atrasadas = process.new_name("amelie_fila_atrasadas")
   let name_manutencao = process.new_name("amelie_manutencao")
   let name_anti_spam = process.new_name("amelie_anti_spam")
+  let name_poller = process.new_name("amelie_poller_telegram")
+
+  let poller_telegram =
+    option.map(montar_poller_telegram, fn(_) {
+      process.named_subject(name_poller)
+    })
 
   let procs =
     ProcessosSupervisionados(
@@ -136,12 +174,34 @@ pub fn iniciar_com_manutencao(
         video: process.named_subject(name_fila_vid),
         documento: process.named_subject(name_fila_doc),
         sticker: process.named_subject(name_fila_stk),
+        vagas_adiadas: sistema.criar_vagas(fila_midia.max_midias_adiadas_padrao),
       ),
       fila_offline: process.named_subject(name_fila_offline),
       fila_atrasadas: process.named_subject(name_fila_atrasadas),
       manutencao: process.named_subject(name_manutencao),
       anti_spam: process.named_subject(name_anti_spam),
+      poller_telegram: poller_telegram,
     )
+
+  let spec_fila_offline = case intervalo_offline_ms {
+    Some(ms) ->
+      fila_offline.supervisionado_periodico(
+        transacoes,
+        mensageiro,
+        ponte,
+        3,
+        ms,
+        name_fila_offline,
+      )
+    None ->
+      fila_offline.supervisionado(
+        transacoes,
+        mensageiro,
+        ponte,
+        3,
+        name_fila_offline,
+      )
+  }
 
   let builder =
     static_supervisor.new(static_supervisor.OneForOne)
@@ -162,13 +222,7 @@ pub fn iniciar_com_manutencao(
     |> static_supervisor.add(fila_midia.supervisionado_um(name_fila_vid))
     |> static_supervisor.add(fila_midia.supervisionado_um(name_fila_doc))
     |> static_supervisor.add(fila_midia.supervisionado_um(name_fila_stk))
-    |> static_supervisor.add(fila_offline.supervisionado(
-      transacoes,
-      mensageiro,
-      ponte,
-      3,
-      name_fila_offline,
-    ))
+    |> static_supervisor.add(spec_fila_offline)
     |> static_supervisor.add(fila_atrasadas.supervisionado(name_fila_atrasadas))
     |> static_supervisor.add(manutencao.supervisionado_completo(
       DependenciasManutencao(
@@ -183,6 +237,15 @@ pub fn iniciar_com_manutencao(
       name_anti_spam,
       admin_chat_id,
     ))
+
+  let builder = case montar_poller_telegram {
+    Some(montar) ->
+      static_supervisor.add(
+        builder,
+        receptor_telegram.supervisionado(name_poller, montar(procs)),
+      )
+    None -> builder
+  }
 
   case static_supervisor.start(builder) {
     Ok(started) -> Ok(#(started.data, procs))

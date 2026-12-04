@@ -176,7 +176,7 @@ fn adiar_midia(
   msg: Mensagem,
   portas: Portas,
 ) -> Result(Nil, Erro) {
-  case sistema.reservar_vaga(vagas_adiadas, max_midias_adiadas) {
+  case sistema.reservar_vaga(portas.fila.vagas_adiadas) {
     False -> {
       logging.log(
         logging.Warning,
@@ -209,7 +209,7 @@ fn adiar_midia(
             },
             tempo_maximo_adiada_ms,
           )
-        sistema.liberar_vaga(vagas_adiadas)
+        sistema.liberar_vaga(portas.fila.vagas_adiadas)
         case desfecho {
           tarefa_isolada.Terminou -> Nil
           // Não dá para saber se a mídia já chegou à fila de mídia, então o
@@ -234,12 +234,6 @@ fn adiar_midia(
     }
   }
 }
-
-const vagas_adiadas = "midias_adiadas"
-
-/// Teto global de mídias em espera, somando todos os chats. Com 20 por
-/// chat, cobre 5 rajadas grandes ao mesmo tempo.
-const max_midias_adiadas = 100
 
 /// Só enfileirar na fila de mídia; o job em si tem teto próprio lá.
 const tempo_maximo_adiada_ms = 60_000

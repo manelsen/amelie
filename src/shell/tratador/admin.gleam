@@ -54,7 +54,7 @@ pub fn solicitar_pareamento(
 
 fn whatsapp_conectado(ponte: PontePorta) -> Bool {
   case ponte.checar_status() {
-    Ok(StatusPonte(_, True)) -> True
+    Ok(StatusPonte(True, True)) -> True
     _ -> False
   }
 }
@@ -69,7 +69,9 @@ fn telefone_informado(args: String) -> String {
 
 pub fn consultar_status(chat_id: IdChat, portas: Portas) -> Result(Nil, Erro) {
   let status_wa = case portas.ponte.checar_status() {
-    Ok(StatusPonte(_, True)) -> "🟢 Conectado"
+    Ok(StatusPonte(True, True)) -> "🟢 Conectado"
+    Ok(StatusPonte(False, True)) ->
+      "🟡 Desconectado (sessão autenticada, reconectando)"
     Ok(StatusPonte(_, False)) -> "🟡 Desconectado (aguardando login)"
     Error(_) -> "🔴 Inacessível"
   }

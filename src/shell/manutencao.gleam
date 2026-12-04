@@ -15,6 +15,7 @@ import logging
 import portas/transacao_porta.{type TransacaoPorta}
 import portas/video_contexto_porta.{type VideoContextoPorta, VideoContextoPorta}
 import shell/arquivos_temporarios
+import shell/ator_vivo
 import shell/sistema
 
 // 1 hora em ms
@@ -45,7 +46,7 @@ pub type EstadoManutencao {
   EstadoManutencao(
     deps: DependenciasManutencao,
     intervalo_ms: Int,
-    nome_proprio: process.Name(MensagemManutencao),
+    destino_tick: Subject(MensagemManutencao),
     tick_esperado: Reference,
   )
 }
@@ -79,30 +80,32 @@ pub fn iniciar_actor_completo(
   intervalo_ms: Int,
   name: Option(process.Name(MensagemManutencao)),
 ) -> Result(actor.Started(Subject(MensagemManutencao)), actor.StartError) {
-  let name_val = case name {
-    Some(n) -> n
-    None -> process.new_name("amelie_manutencao")
-  }
-
   let marca = reference.new()
   let builder =
-    actor.new(EstadoManutencao(
-      deps: deps,
-      intervalo_ms: intervalo_ms,
-      nome_proprio: name_val,
-      tick_esperado: marca,
-    ))
+    actor.new_with_initialiser(1000, fn(eu) {
+      let destino = case name {
+        Some(n) -> process.named_subject(n)
+        None -> eu
+      }
+      process.send_after(destino, 10_000, Tick(marca))
+      EstadoManutencao(
+        deps: deps,
+        intervalo_ms: intervalo_ms,
+        destino_tick: destino,
+        tick_esperado: marca,
+      )
+      |> actor.initialised
+      |> actor.returning(destino)
+      |> Ok
+    })
     |> actor.on_message(tratar)
-    |> actor.named(name_val)
 
-  case actor.start(builder) {
-    Ok(started) -> {
-      let subj = process.named_subject(name_val)
-      process.send_after(subj, 10_000, Tick(marca))
-      Ok(started)
-    }
-    Error(err) -> Error(err)
+  let builder = case name {
+    Some(n) -> actor.named(builder, n)
+    None -> builder
   }
+
+  actor.start(builder)
 }
 
 pub fn supervisionado(
@@ -135,8 +138,11 @@ fn tratar(
     Tick(marca) if marca == estado.tick_esperado -> {
       executar_completo(estado.deps)
       let proxima = reference.new()
-      let subj = process.named_subject(estado.nome_proprio)
-      process.send_after(subj, estado.intervalo_ms, Tick(proxima))
+      process.send_after(
+        estado.destino_tick,
+        estado.intervalo_ms,
+        Tick(proxima),
+      )
       actor.continue(EstadoManutencao(..estado, tick_esperado: proxima))
     }
     // Timer de uma encarnação anterior do ator: ignora, sem reagendar.
@@ -154,12 +160,8 @@ fn tratar(
 
 /// Dispara execução imediata de manutenção via ator.
 pub fn executar_agora(manutencao: Subject(MensagemManutencao)) -> Nil {
-  let resposta = process.new_subject()
-  process.send(manutencao, ExecutarManutencao(resposta))
-  case process.receive(resposta, 10_000) {
-    Ok(Nil) -> Nil
-    Error(_) -> Nil
-  }
+  let _ = ator_vivo.chamar(manutencao, 10_000, ExecutarManutencao)
+  Nil
 }
 
 /// Agenda execução periódica das rotinas de manutenção.

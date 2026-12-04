@@ -36,9 +36,10 @@ pub fn despachar(
           <> "s, enviada à fila serial: "
           <> privacidade.mascarar(webhook.msg.chat_id),
       )
-      // A mídia sai do spool já, e não quando chegar a vez na fila.
-      let msg = carregar_midia(webhook)
+      // A mídia permanece em disco até chegar sua vez na fila serial,
+      // evitando acumular BitArrays de até 50 MiB na mailbox.
       fila_atrasadas.enfileirar(atrasadas, fn() {
+        let msg = carregar_midia(webhook)
         let _ = tratador_mensagem.tratar_atrasada(msg, portas)
         Nil
       })

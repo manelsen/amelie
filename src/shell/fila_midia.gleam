@@ -29,6 +29,7 @@ import portas/ia_porta.{type IAPorta}
 import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/transacao_porta.{type TransacaoPorta}
 import portas/video_contexto_porta.{type VideoContextoPorta}
+import shell/ator_vivo
 import shell/entrega_auditada
 import shell/metricas.{type Metricas}
 import shell/sistema
@@ -38,6 +39,8 @@ import simplifile
 pub type FilaMidia =
   Subject(MensagemFila)
 
+pub const max_midias_adiadas_padrao = 100
+
 pub type FilasMidia {
   FilasMidia(
     imagem: FilaMidia,
@@ -45,6 +48,7 @@ pub type FilasMidia {
     video: FilaMidia,
     documento: FilaMidia,
     sticker: FilaMidia,
+    vagas_adiadas: sistema.Vagas,
   )
 }
 
@@ -123,9 +127,9 @@ const perguntas_followup_video = 2
 pub fn iniciar_uma_actor(
   name: Option(process.Name(MensagemFila)),
 ) -> Result(actor.Started(FilaMidia), actor.StartError) {
-  let builder =
-    actor.new(Nil)
-    |> actor.on_message(fn(state, msg) {
+  ator_vivo.iniciar_ator(
+    Nil,
+    fn(state, msg) {
       case msg {
         Parar -> actor.stop()
         Enfileirar(chat_id, mensagem, tipo, ctx) -> {
@@ -133,14 +137,9 @@ pub fn iniciar_uma_actor(
           actor.continue(state)
         }
       }
-    })
-
-  let builder = case name {
-    Some(n) -> actor.named(builder, n)
-    None -> builder
-  }
-
-  actor.start(builder)
+    },
+    name,
+  )
 }
 
 pub fn supervisionado_um(
@@ -155,6 +154,12 @@ fn iniciar_uma() -> Result(FilaMidia, actor.StartError) {
 }
 
 pub fn iniciar_todas() -> Result(FilasMidia, actor.StartError) {
+  iniciar_todas_com_vagas(max_midias_adiadas_padrao)
+}
+
+pub fn iniciar_todas_com_vagas(
+  max_adiadas: Int,
+) -> Result(FilasMidia, actor.StartError) {
   use img <- result.try(iniciar_uma())
   use aud <- result.try(iniciar_uma())
   use vid <- result.try(iniciar_uma())
@@ -166,6 +171,7 @@ pub fn iniciar_todas() -> Result(FilasMidia, actor.StartError) {
     video: vid,
     documento: doc,
     sticker: stk,
+    vagas_adiadas: sistema.criar_vagas(max_adiadas),
   ))
 }
 
@@ -183,8 +189,10 @@ pub fn enfileirar(
     MidiaDocumento -> filas.documento
     MidiaSticker -> filas.sticker
   }
-  process.send(fila, Enfileirar(chat_id, msg, tipo, ctx))
-  Ok(Nil)
+  case ator_vivo.enviar(fila, Enfileirar(chat_id, msg, tipo, ctx)) {
+    True -> Ok(Nil)
+    False -> Error(erro.ErroIA("fila de mídia temporariamente indisponível"))
+  }
 }
 
 /// Escolhe como a IA descreve cada mídia; o resto do roteiro é comum a todas.

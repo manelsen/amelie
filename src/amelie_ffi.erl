@@ -7,8 +7,8 @@
          constant_time_equal/2, validate_bridge_media/1, read_bridge_media/1,
          cache_key/3, write_private_media/1, limpar_midias_antigas/1,
          delete_file/1, ensure_applications_started/0, safe_mime/1,
-         reservar_vaga/2, liberar_vaga/1, criar_e_monitorar/1,
-         criar_ligado_e_monitorar/1]).
+         criar_vagas/1, reservar_vaga/1, liberar_vaga/1, criar_e_monitorar/1,
+         criar_ligado_e_monitorar/1, sair_falha_tarefa/0]).
 
 %% Lê arquivo do disco.
 %% Retorna {ok, Binary} | {error, Binary} — Result(BitArray, String) no Gleam.
@@ -284,7 +284,7 @@ video_tem_audio(Path) ->
         Ffprobe ->
             Parent = self(),
             Ref = make_ref(),
-            spawn(fun() ->
+            spawn_link(fun() ->
                 Result = try
                     Port = open_port({spawn_executable, Ffprobe}, [
                         {args, ["-v", "error", "-protocol_whitelist", "file",
@@ -294,7 +294,7 @@ video_tem_audio(Path) ->
                     ]),
                     ffprobe_wait(Port, <<>>, erlang:monotonic_time(millisecond) + 10000)
                 catch
-                    error:_ -> false
+                    _:_ -> false
                 end,
                 Parent ! {Ref, Result}
             end),
@@ -321,30 +321,14 @@ ffprobe_wait(Port, Acc, Deadline) ->
     end.
 
 
-%% Contador global de vagas, sem dono: um atomics guardado em persistent_term
-%% por nome. Reserva só se couber em Max; liberar devolve a vaga.
-vagas_ref(Nome) ->
-    Chave = {amelie_vagas, Nome},
-    case persistent_term:get(Chave, undefined) of
-        undefined ->
-            %% Criação sob lock: duas primeiras reservas simultâneas não
-            %% podem publicar contadores diferentes para o mesmo nome.
-            global:trans({Chave, self()}, fun() ->
-                case persistent_term:get(Chave, undefined) of
-                    undefined ->
-                        Ref = atomics:new(1, []),
-                        persistent_term:put(Chave, Ref),
-                        Ref;
-                    Ref -> Ref
-                end
-            end, [node()]);
-        Ref -> Ref
-    end.
+%% Contador isolado de vagas por instância: um atomics sem estado global.
+criar_vagas(Max) when is_integer(Max), Max >= 0 ->
+    {vagas, atomics:new(1, []), Max}.
 
 %% Compara e troca: só incrementa se ainda couber, para uma tentativa sem
 %% vaga não ocupar uma vaga por um instante e recusar outra que caberia.
-reservar_vaga(Nome, Max) ->
-    reservar_vaga_cas(vagas_ref(Nome), Max).
+reservar_vaga({vagas, Ref, Max}) ->
+    reservar_vaga_cas(Ref, Max).
 
 reservar_vaga_cas(Ref, Max) ->
     Atual = atomics:get(Ref, 1),
@@ -357,8 +341,8 @@ reservar_vaga_cas(Ref, Max) ->
             end
     end.
 
-liberar_vaga(Nome) ->
-    atomics:sub(vagas_ref(Nome), 1, 1),
+liberar_vaga({vagas, Ref, _Max}) ->
+    atomics:sub(Ref, 1, 1),
     nil.
 
 %% Cria o processo já monitorado, de forma atômica. Devolve {Pid, Ref}:
@@ -369,3 +353,7 @@ criar_e_monitorar(Fun) ->
 %% Como criar_e_monitorar, mas também ligado a quem cria.
 criar_ligado_e_monitorar(Fun) ->
     erlang:spawn_opt(Fun, [link, monitor]).
+
+%% Encerra o processo guardião com motivo controlado quando a tarefa falha.
+sair_falha_tarefa() ->
+    erlang:exit(falha_tarefa).

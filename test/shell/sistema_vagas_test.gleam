@@ -4,36 +4,34 @@ import gleeunit/should
 import shell/sistema
 
 pub fn vagas_respeitam_o_teto_e_voltam_ao_liberar_test() {
-  let nome = "teste_vagas"
-  sistema.reservar_vaga(nome, 2) |> should.be_true
-  sistema.reservar_vaga(nome, 2) |> should.be_true
-  sistema.reservar_vaga(nome, 2) |> should.be_false
-  sistema.liberar_vaga(nome)
-  sistema.reservar_vaga(nome, 2) |> should.be_true
-  sistema.liberar_vaga(nome)
-  sistema.liberar_vaga(nome)
+  let vagas = sistema.criar_vagas(2)
+  sistema.reservar_vaga(vagas) |> should.be_true
+  sistema.reservar_vaga(vagas) |> should.be_true
+  sistema.reservar_vaga(vagas) |> should.be_false
+  sistema.liberar_vaga(vagas)
+  sistema.reservar_vaga(vagas) |> should.be_true
+  sistema.liberar_vaga(vagas)
+  sistema.liberar_vaga(vagas)
 }
 
 pub fn tentativa_sem_vaga_nao_ocupa_vaga_test() {
   // Recusas seguidas não podem deixar o contador acima do teto.
-  let nome = "teste_vagas_cas"
-  sistema.reservar_vaga(nome, 1) |> should.be_true
-  sistema.reservar_vaga(nome, 1) |> should.be_false
-  sistema.reservar_vaga(nome, 1) |> should.be_false
-  sistema.liberar_vaga(nome)
-  sistema.reservar_vaga(nome, 1) |> should.be_true
-  sistema.liberar_vaga(nome)
+  let vagas = sistema.criar_vagas(1)
+  sistema.reservar_vaga(vagas) |> should.be_true
+  sistema.reservar_vaga(vagas) |> should.be_false
+  sistema.reservar_vaga(vagas) |> should.be_false
+  sistema.liberar_vaga(vagas)
+  sistema.reservar_vaga(vagas) |> should.be_true
+  sistema.liberar_vaga(vagas)
 }
 
 pub fn primeiras_reservas_simultaneas_usam_o_mesmo_contador_test() {
-  // Muitas primeiras reservas ao mesmo tempo: todas precisam cair no mesmo
-  // contador, senão o teto vale por contador e não por nome.
-  let nome = "teste_vagas_corrida"
+  let vagas = sistema.criar_vagas(10)
   let quem_responde = process.new_subject()
   list.repeat(Nil, 50)
   |> list.each(fn(_) {
     process.spawn(fn() {
-      process.send(quem_responde, sistema.reservar_vaga(nome, 10))
+      process.send(quem_responde, sistema.reservar_vaga(vagas))
     })
   })
   let aceitas =
@@ -44,6 +42,16 @@ pub fn primeiras_reservas_simultaneas_usam_o_mesmo_contador_test() {
     })
     |> list.count(fn(aceita) { aceita })
   aceitas |> should.equal(10)
-  sistema.reservar_vaga(nome, 10) |> should.be_false
-  list.repeat(Nil, 10) |> list.each(fn(_) { sistema.liberar_vaga(nome) })
+  sistema.reservar_vaga(vagas) |> should.be_false
+  list.repeat(Nil, 10) |> list.each(fn(_) { sistema.liberar_vaga(vagas) })
+}
+
+pub fn instancias_de_vagas_sao_isoladas_test() {
+  let vagas_a = sistema.criar_vagas(1)
+  let vagas_b = sistema.criar_vagas(1)
+  sistema.reservar_vaga(vagas_a) |> should.be_true
+  sistema.reservar_vaga(vagas_a) |> should.be_false
+  sistema.reservar_vaga(vagas_b) |> should.be_true
+  sistema.liberar_vaga(vagas_a)
+  sistema.liberar_vaga(vagas_b)
 }
