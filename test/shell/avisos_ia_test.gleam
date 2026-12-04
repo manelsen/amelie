@@ -56,7 +56,7 @@ pub fn falha_no_envio_nao_derruba_quem_avisa_test() {
   avisos_ia.avisar(
     "Gemini",
     disjuntor.Abriu,
-    portas_fake.mensageiro_erro(erro.ErroComunicacao("fora")),
+    portas_fake.mensageiro_erro(erro.comunicacao("fora")),
     id_chat.telegram(42),
   )
   |> should.equal(Nil)

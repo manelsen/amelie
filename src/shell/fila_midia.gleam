@@ -115,7 +115,12 @@ fn executar_job(
           <> privacidade.mascarar(chat_id),
       )
       let _ =
-        avisar_falha(chat_id, msg, ctx, erro.ErroIA("job de mídia " <> motivo))
+        avisar_falha(
+          chat_id,
+          msg,
+          ctx,
+          erro.ia_servico("job de mídia " <> motivo),
+        )
       Nil
     }
   }
@@ -191,7 +196,8 @@ pub fn enfileirar(
   }
   case ator_vivo.enviar(fila, Enfileirar(chat_id, msg, tipo, ctx)) {
     True -> Ok(Nil)
-    False -> Error(erro.ErroIA("fila de mídia temporariamente indisponível"))
+    False ->
+      Error(erro.ia_servico("fila de mídia temporariamente indisponível"))
   }
 }
 

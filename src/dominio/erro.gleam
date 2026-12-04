@@ -1,13 +1,29 @@
+import gleam/int
+
+pub type CausaComunicacao {
+  ComunicacaoTransitoria
+  SessaoWhatsappIndisponivel
+  EntregaRecusada
+}
+
+pub type CausaIA {
+  IATransitoria
+  IAServicoIndisponivel
+  IARequisicaoInvalida
+}
+
+pub type CausaUpload {
+  UploadServicoIndisponivel
+  UploadRequisicaoInvalida
+}
+
 pub type Erro {
   // Comunicação
-  ErroComunicacao(descricao: String)
+  ErroComunicacao(causa: CausaComunicacao, descricao: String)
   ErroTimeout(operacao: String)
-  ErroWhatsapp(descricao: String)
 
   // IA
-  ErroIA(descricao: String)
-  ErroIAIndisponivel
-  ErroCircuitoAberto
+  ErroIA(causa: CausaIA, descricao: String)
 
   // Banco
   ErroBancoDados(descricao: String)
@@ -19,28 +35,107 @@ pub type Erro {
 
   // Mídia
   ErroMidia(descricao: String)
-  ErroUpload(descricao: String)
-  ErroProcessamentoVideo(descricao: String)
+  ErroUpload(causa: CausaUpload, descricao: String)
+}
 
-  // Configuração
-  ErroConfig(descricao: String)
+pub fn comunicacao(descricao: String) -> Erro {
+  ErroComunicacao(ComunicacaoTransitoria, descricao)
+}
+
+pub fn sessao_whatsapp(descricao: String) -> Erro {
+  ErroComunicacao(SessaoWhatsappIndisponivel, descricao)
+}
+
+pub fn entrega_recusada(descricao: String) -> Erro {
+  ErroComunicacao(EntregaRecusada, descricao)
+}
+
+pub fn ia_transitoria(descricao: String) -> Erro {
+  ErroIA(IATransitoria, descricao)
+}
+
+pub fn ia_servico(descricao: String) -> Erro {
+  ErroIA(IAServicoIndisponivel, descricao)
+}
+
+pub fn ia_invalida(descricao: String) -> Erro {
+  ErroIA(IARequisicaoInvalida, descricao)
+}
+
+pub fn ia_status(provedor: String, status: Int) -> Erro {
+  case status {
+    429 -> ErroIA(IATransitoria, "rate limit " <> provedor)
+    503 -> ErroIA(IATransitoria, provedor <> " retornou status 503")
+    s if s >= 500 ->
+      ErroIA(
+        IAServicoIndisponivel,
+        provedor <> " retornou status " <> int.to_string(s),
+      )
+    s ->
+      ErroIA(
+        IARequisicaoInvalida,
+        provedor <> " retornou status " <> int.to_string(s),
+      )
+  }
+}
+
+pub fn upload_servico(descricao: String) -> Erro {
+  ErroUpload(UploadServicoIndisponivel, descricao)
+}
+
+pub fn upload_invalido(descricao: String) -> Erro {
+  ErroUpload(UploadRequisicaoInvalida, descricao)
+}
+
+pub fn ia_permite_retentativa(erro: Erro) -> Bool {
+  case erro {
+    ErroIA(IATransitoria, _) | ErroComunicacao(ComunicacaoTransitoria, _) ->
+      True
+    _ -> False
+  }
+}
+
+/// Falha do provedor ou do caminho até ele: é o que conta para o disjuntor.
+pub fn conta_para_disjuntor(erro: Erro) -> Bool {
+  case erro {
+    ErroComunicacao(..)
+    | ErroTimeout(_)
+    | ErroIA(IATransitoria, _)
+    | ErroIA(IAServicoIndisponivel, _)
+    | ErroUpload(UploadServicoIndisponivel, _) -> True
+    _ -> False
+  }
+}
+
+/// Identifica falhas causadas pela sessão do WhatsApp indisponível.
+pub fn e_sessao_indisponivel(erro: Erro) -> Bool {
+  case erro {
+    ErroComunicacao(SessaoWhatsappIndisponivel, _) -> True
+    _ -> False
+  }
+}
+
+/// Identifica se um erro de entrega é permanente (não deve ser retentado).
+pub fn e_entrega_definitiva(erro: Erro) -> Bool {
+  case erro {
+    ErroValidacao(..)
+    | ErroNaoAutorizado
+    | ErroComandoDesconhecido(..)
+    | ErroComunicacao(EntregaRecusada, _) -> True
+    _ -> False
+  }
 }
 
 pub fn descricao(erro: Erro) -> String {
   case erro {
-    ErroComunicacao(d) -> "Comunicação: " <> d
+    ErroComunicacao(_, d) -> "Comunicação: " <> d
     ErroTimeout(op) -> "Timeout em: " <> op
-    ErroWhatsapp(d) -> "WhatsApp: " <> d
-    ErroIA(d) -> "IA: " <> d
-    ErroIAIndisponivel -> "IA indisponível"
-    ErroCircuitoAberto -> "Circuito aberto — muitas falhas consecutivas"
+    ErroIA(_, d) -> "IA: " <> d
     ErroBancoDados(d) -> "Banco: " <> d
     ErroValidacao(campo, motivo) -> "Validação [" <> campo <> "]: " <> motivo
     ErroComandoDesconhecido(nome) -> "Comando desconhecido: ." <> nome
     ErroNaoAutorizado -> "Não autorizado"
     ErroMidia(d) -> "Mídia: " <> d
-    ErroUpload(d) -> "Upload: " <> d
-    ErroProcessamentoVideo(d) -> "Vídeo: " <> d
-    ErroConfig(d) -> "Configuração: " <> d
+    ErroUpload(_, d) -> "Upload: " <> d
   }
 }

@@ -182,7 +182,7 @@ pub fn despachar_foto_com_falha_no_download_avisa_usuario_test() {
   let ref_envio = process.new_subject()
   let api =
     portas_fake.telegram_api(
-      Error(erro.ErroComunicacao("getFile falhou")),
+      Error(erro.comunicacao("getFile falhou")),
       process.new_subject(),
     )
   let evento =

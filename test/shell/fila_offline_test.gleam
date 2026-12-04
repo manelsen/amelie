@@ -97,8 +97,8 @@ pub fn retry_falha_atualiza_tentativas_test() {
     )
   let mensageiro =
     MensageiroPorta(
-      enviar: fn(_, _) { Error(erro.ErroComunicacao("offline")) },
-      enviar_citando: fn(_, _, _, _) { Error(erro.ErroComunicacao("offline")) },
+      enviar: fn(_, _) { Error(erro.comunicacao("offline")) },
+      enviar_citando: fn(_, _, _, _) { Error(erro.comunicacao("offline")) },
       reagir: fn(_, _, _, _) { Ok(Nil) },
     )
 
@@ -135,8 +135,8 @@ pub fn retry_descarta_apos_max_tentativas_test() {
     )
   let mensageiro =
     MensageiroPorta(
-      enviar: fn(_, _) { Error(erro.ErroComunicacao("offline")) },
-      enviar_citando: fn(_, _, _, _) { Error(erro.ErroComunicacao("offline")) },
+      enviar: fn(_, _) { Error(erro.comunicacao("offline")) },
+      enviar_citando: fn(_, _, _, _) { Error(erro.comunicacao("offline")) },
       reagir: fn(_, _, _, _) { Ok(Nil) },
     )
 
@@ -241,13 +241,13 @@ pub fn tx_sem_id_e_ignorada_test() {
 
 pub fn classificacao_erro_definitivo_test() {
   // Transitórios (não definitivos)
-  fila_offline.e_erro_definitivo(erro.ErroComunicacao("offline"))
+  fila_offline.e_erro_definitivo(erro.comunicacao("offline"))
   |> should.be_false
   fila_offline.e_erro_definitivo(erro.ErroTimeout("chamada http"))
   |> should.be_false
   fila_offline.e_erro_definitivo(erro.ErroBancoDados("locked"))
   |> should.be_false
-  fila_offline.e_erro_definitivo(erro.ErroIA("503 indisponível"))
+  fila_offline.e_erro_definitivo(erro.ia_transitoria("503 indisponível"))
   |> should.be_false
 
   // Definitivos (devem ser descartados)
@@ -255,11 +255,11 @@ pub fn classificacao_erro_definitivo_test() {
   |> should.be_true
   fila_offline.e_erro_definitivo(erro.ErroNaoAutorizado)
   |> should.be_true
-  fila_offline.e_erro_definitivo(erro.ErroComunicacao(
+  fila_offline.e_erro_definitivo(erro.entrega_recusada(
     "whatsmeow retornou status 400 [invalid_chat_id]",
   ))
   |> should.be_true
-  fila_offline.e_erro_definitivo(erro.ErroComunicacao(
+  fila_offline.e_erro_definitivo(erro.entrega_recusada(
     "Telegram: 403 Forbidden: bot was blocked by the user",
   ))
   |> should.be_true
@@ -285,12 +285,12 @@ pub fn retry_descarta_imediatamente_em_erro_definitivo_test() {
   let mensageiro =
     MensageiroPorta(
       enviar: fn(_, _) {
-        Error(erro.ErroComunicacao(
+        Error(erro.entrega_recusada(
           "whatsmeow: [invalid_chat_id] destinatario inexistente",
         ))
       },
       enviar_citando: fn(_, _, _, _) {
-        Error(erro.ErroComunicacao("whatsmeow: [invalid_chat_id]"))
+        Error(erro.entrega_recusada("whatsmeow: [invalid_chat_id]"))
       },
       reagir: fn(_, _, _, _) { Ok(Nil) },
     )
@@ -314,13 +314,13 @@ const erro_logout =
   "whatsmeow retornou status 503 [whatsapp_logged_out]: sessão removida pelo WhatsApp"
 
 pub fn classificacao_erro_sessao_test() {
-  fila_offline.e_erro_sessao(erro.ErroComunicacao(erro_logout))
+  fila_offline.e_erro_sessao(erro.sessao_whatsapp(erro_logout))
   |> should.be_true
-  fila_offline.e_erro_sessao(erro.ErroComunicacao(
+  fila_offline.e_erro_sessao(erro.sessao_whatsapp(
     "whatsmeow retornou status 503 [whatsapp_disconnected]: websocket fechado",
   ))
   |> should.be_true
-  fila_offline.e_erro_sessao(erro.ErroComunicacao(
+  fila_offline.e_erro_sessao(erro.entrega_recusada(
     "whatsmeow retornou status 400 [invalid_chat_id]",
   ))
   |> should.be_false
@@ -328,7 +328,7 @@ pub fn classificacao_erro_sessao_test() {
   |> should.be_false
 
   // Sessão fora do ar não é motivo para descartar a resposta.
-  fila_offline.e_erro_definitivo(erro.ErroComunicacao(erro_logout))
+  fila_offline.e_erro_definitivo(erro.sessao_whatsapp(erro_logout))
   |> should.be_false
 }
 
@@ -439,7 +439,7 @@ pub fn erro_de_sessao_no_reenvio_nao_gasta_tentativa_test() {
   processar(
     [tx_pendente(15, 2)],
     ponte_ok(),
-    Error(erro.ErroComunicacao(erro_logout)),
+    Error(erro.sessao_whatsapp(erro_logout)),
   )
   |> should.equal([Enviou, AtualizouErro(15, 2)])
 }
@@ -454,7 +454,7 @@ pub fn falha_trava_o_chat_no_ciclo_mas_nao_os_outros_test() {
   processar(
     [parte1, parte2, outro],
     ponte_ok(),
-    Error(erro.ErroComunicacao("telegram status 502")),
+    Error(erro.comunicacao("telegram status 502")),
   )
   |> should.equal([Enviou, AtualizouErro(21, 1), Enviou, AtualizouErro(23, 1)])
 }

@@ -1,6 +1,7 @@
 // Configuração de provedores e modelos disponíveis, lida de providers.yaml.
 // As chaves do YAML (`providers:`, `name:`) seguem o formato do arquivo.
 
+import dominio/config
 import dominio/erro.{type Erro}
 import dominio/provedor
 import gleam/dict
@@ -33,7 +34,7 @@ pub fn padrao() -> ProvedoresConfig {
       #(
         "gemini",
         ProvedorConfigurado(nome: "Google Gemini", modelos: [
-          "gemini-3.5-flash-lite",
+          config.modelo_padrao,
           "gemini-3.8-flash",
           "gemini-3.1-flash-lite",
           "gemini-2.5-flash-lite",
@@ -67,25 +68,37 @@ pub fn validar_modelo(
       case list.contains(configurado.modelos, modelo) {
         True ->
           provedor.de_string(nome_provedor)
-          |> result.replace_error(erro.ErroComunicacao(
+          |> result.replace_error(erro.ErroValidacao(
+            "provedor",
             "provedor '" <> nome_provedor <> "' não tem adaptador implementado",
           ))
         False ->
-          Error(erro.ErroComunicacao(
+          Error(erro.ErroValidacao(
+            "modelo",
             "modelo '"
-            <> modelo
-            <> "' não disponível para provedor '"
-            <> nome_provedor
-            <> "'. Modelos disponíveis: "
-            <> string.join(configurado.modelos, ", "),
+              <> modelo
+              <> "' não disponível para provedor '"
+              <> nome_provedor
+              <> "'. Modelos disponíveis: "
+              <> string.join(configurado.modelos, ", "),
           ))
       }
     }
     Error(_) ->
-      Error(erro.ErroComunicacao(
+      Error(erro.ErroValidacao(
+        "provedor",
         "provedor '" <> nome_provedor <> "' não encontrado",
       ))
   }
+}
+
+pub fn validar_modelo_provedor(
+  config: ProvedoresConfig,
+  prov: provedor.Provedor,
+  modelo: String,
+) -> Result(Nil, Erro) {
+  validar_modelo(config, provedor.para_string(prov), modelo)
+  |> result.replace(Nil)
 }
 
 pub fn listar_provedores(config: ProvedoresConfig) -> List(String) {
@@ -110,7 +123,11 @@ pub fn parsear(texto: String) -> Result(ProvedoresConfig, Erro) {
 
   case dict.size(final.provedores) > 0 {
     True -> Ok(ProvedoresConfig(provedores: final.provedores))
-    False -> Error(erro.ErroComunicacao("nenhum provider encontrado no yaml"))
+    False ->
+      Error(erro.ErroValidacao(
+        "providers.yaml",
+        "nenhum provider encontrado no yaml",
+      ))
   }
 }
 

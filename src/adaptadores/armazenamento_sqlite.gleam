@@ -13,13 +13,13 @@ pub fn criar_par(conns: Conexoes) -> ArmazenamentoPorta {
   ArmazenamentoPorta(verificar: fn() {
     use _ <- result.try(
       sqlight.exec("SELECT 1;", conns.escrita)
-      |> result.map_error(fn(err) { err.message }),
+      |> result.map_error(sqlite_aux.erro_sqlite),
     )
     case conns.compartilhada {
       True -> Ok(Nil)
       False ->
         sqlight.exec("SELECT 1;", conns.leitura)
-        |> result.map_error(fn(err) { err.message })
+        |> result.map_error(sqlite_aux.erro_sqlite)
     }
   })
 }

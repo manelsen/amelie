@@ -11,6 +11,7 @@ import gleam/http/response.{type Response}
 import gleam/httpc
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/result
 import gleam/string
 import portas/mensageiro_porta.{type MensageiroPorta, MensageiroPorta}
@@ -146,31 +147,65 @@ fn post_autenticado_erro(
   post_autenticado(conexao, rota, body, timeout_ms)
   |> result.map_error(fn(e) {
     case e {
-      cliente_http.UrlInvalida -> erro.ErroComunicacao("URL do bridge inválida")
+      cliente_http.UrlInvalida -> erro.comunicacao("URL do bridge inválida")
       cliente_http.Transporte(err) ->
-        erro.ErroComunicacao(descrever_erro_transporte(err))
+        erro.comunicacao(descrever_erro_transporte(err))
     }
   })
 }
 
-fn interpretar_resposta(status: Int, body: String) -> Result(Nil, Erro) {
-  case status {
-    200 -> Ok(Nil)
-    status -> Error(erro.ErroComunicacao(descrever_erro_http(status, body)))
-  }
-}
+const codigos_sessao = [
+  "whatsapp_logged_out", "whatsapp_session_missing", "whatsapp_disconnected",
+  "whatsapp_unauthenticated", "whatsapp_client_unavailable",
+  "whatsapp_stream_replaced", "whatsapp_connect_failure",
+  "whatsapp_stream_error", "whatsapp_client_outdated",
+  "whatsapp_cat_refresh_failed", "whatsapp_temporarily_banned",
+  "whatsapp_pair_failed",
+]
 
-pub fn descrever_erro_http(status: Int, body: String) -> String {
-  let prefixo = "whatsmeow retornou status " <> int.to_string(status)
+fn extrair_codigo_e_erro(body: String) -> Result(#(String, String), Nil) {
   let decoder = {
     use codigo <- decode.then(decode.at(["code"], decode.string))
     use mensagem <- decode.then(decode.at(["error"], decode.string))
     decode.success(#(codigo, mensagem))
   }
+  json.parse(body, decoder) |> result.replace_error(Nil)
+}
 
-  case json.parse(body, decoder) {
+pub fn classificar_erro_http(status: Int, body: String) -> Erro {
+  let desc = descrever_erro_http(status, body)
+  let codigo = case extrair_codigo_e_erro(body) {
+    Ok(#(c, _)) -> string.lowercase(c)
+    Error(Nil) -> ""
+  }
+  case list.contains(codigos_sessao, codigo) {
+    True -> erro.sessao_whatsapp(desc)
+    False ->
+      case
+        codigo == "invalid_chat_id"
+        || codigo == "invalid_json"
+        || status == 400
+        || status == 403
+        || status == 404
+      {
+        True -> erro.entrega_recusada(desc)
+        False -> erro.comunicacao(desc)
+      }
+  }
+}
+
+fn interpretar_resposta(status: Int, body: String) -> Result(Nil, Erro) {
+  case status {
+    200 -> Ok(Nil)
+    status -> Error(classificar_erro_http(status, body))
+  }
+}
+
+pub fn descrever_erro_http(status: Int, body: String) -> String {
+  let prefixo = "whatsmeow retornou status " <> int.to_string(status)
+  case extrair_codigo_e_erro(body) {
     Ok(#(codigo, mensagem)) -> prefixo <> " [" <> codigo <> "]: " <> mensagem
-    Error(_) ->
+    Error(Nil) ->
       case string.trim(body) {
         "" -> prefixo
         detalhes -> prefixo <> ": " <> detalhes
@@ -210,13 +245,13 @@ pub fn checar_status_com_timeout(
 ) -> Result(StatusPonte, Erro) {
   use req <- result.try(
     request.to(conexao.url <> "/health")
-    |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),
+    |> result.map_error(fn(_) { erro.comunicacao("url inválida") }),
   )
   let req = req |> request.set_method(http.Get)
   use resp <- result.try(
     cliente_http.enviar(autenticar(req, conexao), timeout_ms)
     |> result.map_error(fn(err) {
-      erro.ErroComunicacao(descrever_erro_transporte(err))
+      erro.comunicacao(descrever_erro_transporte(err))
     }),
   )
   let decoder = {
@@ -230,76 +265,63 @@ pub fn checar_status_com_timeout(
     200 ->
       json.parse(resp.body, decoder)
       |> result.map_error(fn(_) {
-        erro.ErroComunicacao("resposta de health inválida")
+        erro.comunicacao("resposta de health inválida")
       })
-    status ->
-      Error(erro.ErroComunicacao(descrever_erro_http(status, resp.body)))
+    status -> Error(classificar_erro_http(status, resp.body))
+  }
+}
+
+fn extrair_erro_operacional(status: Int, body: String) -> Erro {
+  case json.parse(body, decode.at(["error"], decode.string)) {
+    Ok(msg) ->
+      case status >= 400 && status < 500 {
+        True -> erro.entrega_recusada(msg)
+        False -> erro.comunicacao(msg)
+      }
+    Error(_) -> classificar_erro_http(status, body)
   }
 }
 
 pub fn pedir_codigo_pareamento(
   conexao: Conexao,
   phone: String,
-) -> Result(String, String) {
+) -> Result(String, Erro) {
   let body =
     json.object([#("phone", json.string(phone))])
     |> json.to_string
-  case
-    post_autenticado(
-      conexao,
-      "/pair-phone",
-      body,
-      cliente_http.timeout_envio_ms,
-    )
-  {
-    Error(cliente_http.UrlInvalida) -> Error("URL do bridge inválida")
-    Error(cliente_http.Transporte(err)) -> Error(descrever_erro_transporte(err))
-    Ok(resp) -> {
-      let decoder_sucesso = decode.at(["code"], decode.string)
-      let decoder_erro = decode.at(["error"], decode.string)
-      case resp.status {
-        200 ->
-          case json.parse(resp.body, decoder_sucesso) {
-            Ok(code) if code != "" -> Ok(code)
-            _ -> Error("resposta sem código de pareamento")
-          }
-        status ->
-          case json.parse(resp.body, decoder_erro) {
-            Ok(msg) -> Error(msg)
-            Error(_) -> Error("status " <> int.to_string(status))
-          }
+  use resp <- result.try(post_autenticado_erro(
+    conexao,
+    "/pair-phone",
+    body,
+    cliente_http.timeout_envio_ms,
+  ))
+  let decoder_sucesso = decode.at(["code"], decode.string)
+  case resp.status {
+    200 ->
+      case json.parse(resp.body, decoder_sucesso) {
+        Ok(code) if code != "" -> Ok(code)
+        _ -> Error(erro.comunicacao("resposta sem código de pareamento"))
       }
-    }
+    status -> Error(extrair_erro_operacional(status, resp.body))
   }
 }
 
-pub fn resetar_sessao(conexao: Conexao, phone: String) -> Result(Nil, String) {
+pub fn resetar_sessao(conexao: Conexao, phone: String) -> Result(Nil, Erro) {
   let body = case phone {
     "" -> "{}"
     p ->
       json.object([#("phone", json.string(p))])
       |> json.to_string
   }
-  case
-    post_autenticado(
-      conexao,
-      "/reset-session",
-      body,
-      cliente_http.timeout_envio_ms,
-    )
-  {
-    Error(cliente_http.UrlInvalida) -> Error("URL do bridge inválida")
-    Error(cliente_http.Transporte(err)) -> Error(descrever_erro_transporte(err))
-    Ok(resp) -> {
-      case resp.status {
-        200 -> Ok(Nil)
-        status ->
-          case json.parse(resp.body, decode.at(["error"], decode.string)) {
-            Ok(msg) -> Error(msg)
-            Error(_) -> Error("status " <> int.to_string(status))
-          }
-      }
-    }
+  use resp <- result.try(post_autenticado_erro(
+    conexao,
+    "/reset-session",
+    body,
+    cliente_http.timeout_envio_ms,
+  ))
+  case resp.status {
+    200 -> Ok(Nil)
+    status -> Error(extrair_erro_operacional(status, resp.body))
   }
 }
 
@@ -314,7 +336,6 @@ pub fn buscar_pagina(conexao: Conexao, url: String) -> Result(String, Erro) {
   ))
   case resp.status {
     200 -> Ok(resp.body)
-    _ ->
-      Error(erro.ErroComunicacao("Não foi possível buscar a página pública."))
+    _ -> Error(erro.comunicacao("Não foi possível buscar a página pública."))
   }
 }

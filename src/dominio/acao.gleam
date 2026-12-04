@@ -3,6 +3,7 @@
 
 import dominio/config.{type Config}
 import dominio/id_chat.{type IdChat}
+import dominio/provedor.{type Provedor}
 
 pub type Acao {
   GerarEEnviar(para: IdChat, prompt: String)
@@ -22,7 +23,7 @@ pub type Acao {
   ListarUsuarios(chat_id: IdChat)
   ListarGrupos(chat_id: IdChat)
   // Modelo/provedor
-  AlterarModelo(chat_id: IdChat, provedor: String, modelo: String)
+  AlterarModelo(chat_id: IdChat, provedor: Provedor, modelo: String)
   // Manutenção
   SnapshotHistorico(chat_id: IdChat)
   // Administração / WhatsApp bridge

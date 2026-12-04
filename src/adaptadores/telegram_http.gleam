@@ -159,19 +159,19 @@ fn baixar_arquivo_base(
   let url = base <> "/file/bot" <> bot_token <> "/" <> file_path
   use req <- result.try(
     request.to(url)
-    |> result.map_error(fn(_) { erro.ErroComunicacao("url inválida") }),
+    |> result.map_error(fn(_) { erro.comunicacao("url inválida") }),
   )
   let req = request.set_body(req, <<>>)
   use resp <- result.try(
     cliente_http.enviar_bits(req, cliente_http.timeout_envio_ms)
     |> result.map_error(fn(_) {
-      erro.ErroComunicacao("falha ao baixar arquivo do Telegram")
+      erro.comunicacao("falha ao baixar arquivo do Telegram")
     }),
   )
   case resp.status {
     200 -> Ok(resp.body)
     status ->
-      Error(erro.ErroComunicacao(
+      Error(erro.comunicacao(
         "Telegram retornou status "
         <> int.to_string(status)
         <> " ao baixar arquivo",
@@ -188,7 +188,7 @@ fn baixar_arquivo_base(
 fn destino(chat_id: IdChat) -> Result(String, Erro) {
   id_chat.numero_telegram(chat_id)
   |> result.map(int.to_string)
-  |> result.replace_error(erro.ErroComunicacao(
+  |> result.replace_error(erro.entrega_recusada(
     "chat do WhatsApp roteado para o Telegram",
   ))
 }
@@ -333,7 +333,7 @@ pub fn enviar_partes(
         )
         |> result.map_error(fn(e) {
           let _ = enviar_parte(aviso_envio_parcial, total)
-          erro.ErroComunicacao(
+          erro.entrega_recusada(
             "envio parcial: parte "
             <> int.to_string(i + 1)
             <> " de "
@@ -745,7 +745,7 @@ fn obter_caminho_arquivo_base(
       let decoder = decode.at(["result", "file_path"], decode.string)
       json.parse(resp.body, decoder)
       |> result.map_error(fn(_) {
-        erro.ErroComunicacao("resposta getFile inválida")
+        erro.comunicacao("resposta getFile inválida")
       })
     }
     status -> {
@@ -756,7 +756,7 @@ fn obter_caminho_arquivo_base(
           <> " resp="
           <> resp.body,
       )
-      Error(erro.ErroComunicacao(
+      Error(erro.comunicacao(
         "Telegram getFile retornou status " <> int.to_string(status),
       ))
     }
@@ -791,7 +791,7 @@ fn enviar_post_base(
   cliente_http.post_json(url, [], body, timeout_ms)
   |> result.map_error(fn(e) {
     case e {
-      cliente_http.UrlInvalida -> erro.ErroComunicacao("url inválida")
+      cliente_http.UrlInvalida -> erro.comunicacao("url inválida")
       cliente_http.Transporte(err) -> {
         logging.log(
           logging.Warning,
@@ -800,10 +800,24 @@ fn enviar_post_base(
             <> " httpc.send falhou: "
             <> string.inspect(err),
         )
-        erro.ErroComunicacao("falha ao contatar Telegram")
+        erro.comunicacao("falha ao contatar Telegram")
       }
     }
   })
+}
+
+pub fn classificar_erro_http(status: Int, body: String) -> Erro {
+  let prefixo = "Telegram retornou status " <> int.to_string(status)
+  let mensagem = case
+    json.parse(body, decode.at(["description"], decode.string))
+  {
+    Ok(desc) if desc != "" -> prefixo <> ": " <> desc
+    _ -> prefixo
+  }
+  case status == 400 || status == 403 || status == 404 {
+    True -> erro.entrega_recusada(mensagem)
+    False -> erro.comunicacao(mensagem)
+  }
 }
 
 fn checar_resposta(
@@ -822,9 +836,7 @@ fn checar_resposta(
           <> " resp="
           <> resp.body,
       )
-      Error(erro.ErroComunicacao(
-        "Telegram retornou status " <> int.to_string(status),
-      ))
+      Error(classificar_erro_http(status, resp.body))
     }
   }
 }

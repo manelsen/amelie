@@ -37,7 +37,7 @@ pub fn sem_admin_o_evento_e_aceito_sem_envio_test() {
 pub fn falha_no_envio_e_propagada_test() {
   avisos_ponte.avisar(
     ponte_porta.WhatsappVoltou,
-    portas_fake.mensageiro_erro(erro.ErroComunicacao("fora do ar")),
+    portas_fake.mensageiro_erro(erro.comunicacao("fora do ar")),
     Some(id_chat.telegram(42)),
   )
   |> should.be_error

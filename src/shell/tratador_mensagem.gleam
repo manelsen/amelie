@@ -15,7 +15,7 @@ import dominio/acao.{
 import dominio/config.{type Config}
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
-import dominio/mensagem.{type Mensagem, type Turno, TurnoUsuario}
+import dominio/mensagem.{type Mensagem, type Turno}
 import dominio/transacao.{RespostaTexto}
 import gleam/bool
 import gleam/erlang/process
@@ -349,11 +349,11 @@ fn tratar_interno(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
   use cfg <- result.try(portas.config.obter(msg.chat_id))
   use hist <- result.try(portas.historico.obter(msg.chat_id))
   let admin_id = sistema.admin_chat_id()
-  let hist_efetivo = case autorizacao.eh_admin(admin_id, msg) {
-    True -> [TurnoUsuario(processador.marcador_admin), ..hist]
-    False -> hist
+  let papel = case autorizacao.eh_admin(admin_id, msg) {
+    True -> processador.Administrador
+    False -> processador.UsuarioComum
   }
-  use acoes <- result.try(processador.processar(msg, cfg, hist_efetivo))
+  use acoes <- result.try(processador.processar(msg, cfg, hist, papel))
   let vai_enfileirar_video =
     list.any(acoes, fn(a) {
       case a {

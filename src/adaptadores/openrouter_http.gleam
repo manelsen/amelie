@@ -6,7 +6,6 @@ import dominio/erro.{type Erro}
 import dominio/mensagem.{type Turno, TurnoAssistente, TurnoUsuario}
 import gleam/bit_array
 import gleam/dynamic/decode
-import gleam/int
 import gleam/json
 import gleam/list
 import gleam/result
@@ -16,21 +15,25 @@ import portas/ia_porta.{type IAPorta, IAPorta}
 const base_url = "https://openrouter.ai/api/v1/chat/completions"
 
 pub fn criar(api_key: String) -> IAPorta {
+  criar_com_url(api_key, base_url)
+}
+
+pub fn criar_com_url(api_key: String, url: String) -> IAPorta {
   IAPorta(
     gerar_texto: fn(prompt, historico, modelo) {
-      gerar_texto(api_key, prompt, historico, modelo)
+      gerar_texto(api_key, url, prompt, historico, modelo)
     },
     processar_imagem: fn(dados, mime, prompt, modelo) {
-      processar_inline(api_key, dados, mime, prompt, modelo)
+      processar_inline(api_key, url, dados, mime, prompt, modelo)
     },
     processar_audio: fn(dados, mime, prompt, modelo) {
-      processar_inline(api_key, dados, mime, prompt, modelo)
+      processar_inline(api_key, url, dados, mime, prompt, modelo)
     },
     processar_video: fn(uri, prompt, modelo) {
-      processar_video(api_key, uri, prompt, modelo)
+      processar_video(api_key, url, uri, prompt, modelo)
     },
     processar_documento: fn(dados, mime, prompt, modelo) {
-      processar_inline(api_key, dados, mime, prompt, modelo)
+      processar_inline(api_key, url, dados, mime, prompt, modelo)
     },
     fazer_upload_video: fn(caminho, mime) {
       fazer_upload_video(api_key, caminho, mime)
@@ -42,6 +45,7 @@ pub fn criar(api_key: String) -> IAPorta {
 
 fn gerar_texto(
   api_key: String,
+  url: String,
   prompt: String,
   historico: List(Turno),
   modelo: String,
@@ -54,7 +58,7 @@ fn gerar_texto(
     ])
     |> json.to_string
 
-  use resp_body <- result.try(post_openrouter(api_key, body))
+  use resp_body <- result.try(post_openrouter(api_key, url, body))
   extrair_texto_resposta(resp_body)
 }
 
@@ -81,6 +85,7 @@ fn mensagem_json(role: String, text: String) -> json.Json {
 
 fn processar_inline(
   api_key: String,
+  url: String,
   dados: BitArray,
   mime: String,
   prompt: String,
@@ -88,11 +93,12 @@ fn processar_inline(
 ) -> Result(String, Erro) {
   let b64 = bit_array.base64_encode(dados, True)
   let midia = parte_midia(b64, mime)
-  enviar_multimodal(api_key, prompt, midia, modelo)
+  enviar_multimodal(api_key, url, prompt, midia, modelo)
 }
 
 fn enviar_multimodal(
   api_key: String,
+  url: String,
   prompt: String,
   anexo: json.Json,
   modelo: String,
@@ -118,7 +124,7 @@ fn enviar_multimodal(
     ])
     |> json.to_string
 
-  use resp_body <- result.try(post_openrouter(api_key, body))
+  use resp_body <- result.try(post_openrouter(api_key, url, body))
   extrair_texto_resposta(resp_body)
 }
 
@@ -204,6 +210,7 @@ fn extensao(subtipo: String) -> String {
 
 fn processar_video(
   api_key: String,
+  url: String,
   uri: String,
   prompt: String,
   modelo: String,
@@ -214,7 +221,7 @@ fn processar_video(
       #("image_url", json.object([#("url", json.string(uri))])),
     ])
 
-  enviar_multimodal(api_key, prompt, video, modelo)
+  enviar_multimodal(api_key, url, prompt, video, modelo)
 }
 
 fn fazer_upload_video(
@@ -222,7 +229,7 @@ fn fazer_upload_video(
   _caminho: String,
   _mime: String,
 ) -> Result(String, Erro) {
-  Error(erro.ErroUpload("OpenRouter não suporta upload direto de vídeo"))
+  Error(erro.upload_invalido("OpenRouter não suporta upload direto de vídeo"))
 }
 
 fn aguardar_video_ativo(_api_key: String, _uri: String) -> Result(Nil, Erro) {
@@ -234,20 +241,23 @@ fn deletar_arquivo(_api_key: String, _uri: String) -> Result(Nil, Erro) {
   Ok(Nil)
 }
 
-fn post_openrouter(api_key: String, body: String) -> Result(String, Erro) {
+fn post_openrouter(
+  api_key: String,
+  url: String,
+  body: String,
+) -> Result(String, Erro) {
   use resp <- result.try(
     cliente_http.post_json(
-      base_url,
+      url,
       [#("Authorization", "Bearer " <> api_key)],
       body,
       cliente_http.timeout_ia_ms,
     )
     |> result.map_error(fn(e) {
       case e {
-        cliente_http.UrlInvalida ->
-          erro.ErroComunicacao("url openrouter inválida")
+        cliente_http.UrlInvalida -> erro.comunicacao("url openrouter inválida")
         cliente_http.Transporte(err) ->
-          erro.ErroComunicacao(
+          erro.comunicacao(
             "falha ao chamar OpenRouter: " <> string.inspect(err),
           )
       }
@@ -256,9 +266,7 @@ fn post_openrouter(api_key: String, body: String) -> Result(String, Erro) {
 
   case resp.status {
     200 -> Ok(resp.body)
-    429 -> Error(erro.ErroIA("rate limit OpenRouter"))
-    status ->
-      Error(erro.ErroIA("OpenRouter retornou status " <> int.to_string(status)))
+    status -> Error(erro.ia_status("OpenRouter", status))
   }
 }
 
@@ -271,6 +279,6 @@ fn extrair_texto_resposta(json_str: String) -> Result(String, Erro) {
 
   case json.parse(json_str, decoder) {
     Ok([text, ..]) -> Ok(text)
-    _ -> Error(erro.ErroIA("formato de resposta OpenRouter inesperado"))
+    _ -> Error(erro.ia_invalida("formato de resposta OpenRouter inesperado"))
   }
 }

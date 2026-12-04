@@ -46,8 +46,12 @@ pub fn solicitar_pareamento(
               <> "Aparelhos conectados > Conectar com número de telefone > Digite o código.",
             portas,
           )
-        Error(motivo) ->
-          avisar(chat_id, "❌ Falha ao gerar pairing code: " <> motivo, portas)
+        Error(e) ->
+          avisar(
+            chat_id,
+            "❌ Falha ao gerar pairing code: " <> erro.descricao(e),
+            portas,
+          )
       }
   }
 }
@@ -154,10 +158,10 @@ pub fn resetar_whatsapp(
       }
       avisar(chat_id, texto, portas)
     }
-    Error(motivo) ->
+    Error(e) ->
       avisar(
         chat_id,
-        "❌ Falha ao solicitar reset do WhatsApp: " <> motivo,
+        "❌ Falha ao solicitar reset do WhatsApp: " <> erro.descricao(e),
         portas,
       )
   }

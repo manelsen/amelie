@@ -33,7 +33,7 @@ pub fn config_padrao() -> Config {
   Config(
     chat_id: chat_id(),
     provedor: provedor.Gemini,
-    modelo: "gemini-3.5-flash-lite",
+    modelo: config.modelo_padrao,
     historico_max: 10,
     prompt_sistema: None,
     audio_ativo: True,

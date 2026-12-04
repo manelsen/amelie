@@ -10,7 +10,6 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import gleam/set
-import gleam/string
 import logging
 import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/ponte_porta.{type PontePorta}
@@ -43,52 +42,15 @@ pub type Estado {
 /// (reconexão ou novo pareamento) antes de ser descartada.
 pub const prazo_espera_sessao_s = 86_400
 
-/// Códigos da ponte que indicam a sessão do WhatsApp fora do ar. A falha é
-/// do canal, não da mensagem: ela volta a ser enviável quando a sessão voltar.
-const codigos_sessao = [
-  "whatsapp_logged_out", "whatsapp_session_missing", "whatsapp_disconnected",
-  "whatsapp_unauthenticated", "whatsapp_client_unavailable",
-  "whatsapp_stream_replaced", "whatsapp_connect_failure",
-  "whatsapp_stream_error", "whatsapp_client_outdated",
-  "whatsapp_cat_refresh_failed", "whatsapp_temporarily_banned",
-  "whatsapp_pair_failed",
-]
-
 /// Identifica falhas causadas pela sessão do WhatsApp indisponível. Essas
 /// falhas não consomem tentativas: a transação espera a sessão voltar.
 pub fn e_erro_sessao(e: erro.Erro) -> Bool {
-  case e {
-    erro.ErroComunicacao(desc) -> {
-      let desc_baixa = string.lowercase(desc)
-      list.any(codigos_sessao, fn(codigo) {
-        string.contains(desc_baixa, "[" <> codigo <> "]")
-      })
-    }
-    _ -> False
-  }
+  erro.e_sessao_indisponivel(e)
 }
 
 /// Identifica se um erro é permanente (não deve ser retentado).
 pub fn e_erro_definitivo(e: erro.Erro) -> Bool {
-  case e {
-    erro.ErroValidacao(..) -> True
-    erro.ErroNaoAutorizado -> True
-    erro.ErroComandoDesconhecido(..) -> True
-    erro.ErroComunicacao(desc) -> {
-      let desc_baixa = string.lowercase(desc)
-      string.contains(desc_baixa, "invalid_chat_id")
-      || string.contains(desc_baixa, "invalid_json")
-      || string.contains(desc_baixa, "chat not found")
-      || string.contains(desc_baixa, "bot was blocked")
-      || string.contains(desc_baixa, "user is deactivated")
-      || string.contains(desc_baixa, "status 400")
-      || string.contains(desc_baixa, "status 403")
-      || string.contains(desc_baixa, "status 404")
-      // Parte da resposta já chegou: reenviar tudo repetiria o começo.
-      || string.contains(desc_baixa, "envio parcial")
-    }
-    _ -> False
-  }
+  erro.e_entrega_definitiva(e)
 }
 
 pub fn iniciar(

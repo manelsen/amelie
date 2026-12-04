@@ -296,9 +296,18 @@ fn fazer_upload_arquivo(
 fn interpretar_upload(
   resultado: Result(String, String),
 ) -> Result(String, Erro) {
-  use corpo <- result.try(result.map_error(resultado, erro.ErroUpload))
+  use corpo <- result.try(result.map_error(resultado, classificar_erro_upload))
   extrair_uri_arquivo(corpo)
-  |> result.replace_error(erro.ErroUpload("uri ausente na resposta"))
+  |> result.replace_error(erro.upload_invalido("uri ausente na resposta"))
+}
+
+fn classificar_erro_upload(msg: String) -> Erro {
+  case msg {
+    "upload status 5" <> _ | "upload status 429" <> _ ->
+      erro.upload_servico(msg)
+    "upload status " <> _ -> erro.upload_invalido(msg)
+    _ -> erro.upload_servico(msg)
+  }
 }
 
 // Polling com até 20 tentativas (3s cada = 60s máximo).
@@ -338,14 +347,12 @@ fn aguardar_arquivo_ativo(
     fn() {
       use req <- result.try(
         requisicao_gemini(uri, api_key, prefixo_permitido)
-        |> result.map_error(fn(_) {
-          erro.ErroComunicacao("url de status inválida")
-        }),
+        |> result.map_error(fn(_) { erro.comunicacao("url de status inválida") }),
       )
       use resp <- result.try(
         cliente_http.enviar(req, cliente_http.timeout_curto_ms)
         |> result.map_error(fn(_) {
-          erro.ErroUpload("falha ao verificar status do " <> tipo)
+          erro.upload_servico("falha ao verificar status do " <> tipo)
         }),
       )
       Ok(#(resp.status, resp.body))
@@ -363,7 +370,8 @@ pub fn aguardar_loop_com(
   tipo: String,
 ) -> Result(Nil, Erro) {
   case restantes {
-    0 -> Error(erro.ErroUpload("timeout aguardando " <> tipo <> " ficar ativo"))
+    0 ->
+      Error(erro.upload_servico("timeout aguardando " <> tipo <> " ficar ativo"))
     n -> {
       use #(status, body) <- result.try(consultar())
       case status {
@@ -385,7 +393,7 @@ pub fn aguardar_loop_com(
           aguardar_loop_com(consultar, dormir, n - 1, tipo)
         }
         outro ->
-          Error(erro.ErroUpload(
+          Error(erro.upload_invalido(
             "status inesperado ao ativar "
             <> tipo
             <> ": "
@@ -417,16 +425,14 @@ fn deletar_arquivo(
 ) -> Result(Nil, Erro) {
   use req <- result.try(
     requisicao_gemini(uri, api_key, prefixo_permitido)
-    |> result.map_error(fn(_) {
-      erro.ErroComunicacao("url de deleção inválida")
-    }),
+    |> result.map_error(fn(_) { erro.comunicacao("url de deleção inválida") }),
   )
 
   let req = req |> request.set_method(http.Delete)
   use resp <- result.try(
     cliente_http.enviar(req, cliente_http.timeout_curto_ms)
     |> result.map_error(fn(e) {
-      erro.ErroComunicacao(
+      erro.comunicacao(
         "falha ao apagar arquivo no Gemini: " <> string.inspect(e),
       )
     }),
@@ -454,8 +460,9 @@ pub fn interpretar_delecao(status: Int) -> Result(Nil, Erro) {
   case status {
     s if s >= 200 && s < 300 -> Ok(Nil)
     404 -> Ok(Nil)
+    s if s >= 500 || s == 429 -> Error(erro.ia_status("Gemini", s))
     s ->
-      Error(erro.ErroIA(
+      Error(erro.ia_invalida(
         "Gemini recusou apagar arquivo: status " <> int.to_string(s),
       ))
   }
@@ -499,7 +506,7 @@ fn post_gemini(
     prefixo_permitido <> "v1beta/models/" <> modelo <> ":generateContent"
   use _ <- result.try(case url_permitida(url, prefixo_permitido) {
     True -> Ok(Nil)
-    False -> Error(erro.ErroComunicacao("url gemini inválida"))
+    False -> Error(erro.comunicacao("url gemini inválida"))
   })
 
   use resp <- result.try(
@@ -511,20 +518,16 @@ fn post_gemini(
     )
     |> result.map_error(fn(e) {
       case e {
-        cliente_http.UrlInvalida -> erro.ErroComunicacao("url gemini inválida")
+        cliente_http.UrlInvalida -> erro.comunicacao("url gemini inválida")
         cliente_http.Transporte(err) ->
-          erro.ErroComunicacao(
-            "falha ao chamar Gemini: " <> string.inspect(err),
-          )
+          erro.comunicacao("falha ao chamar Gemini: " <> string.inspect(err))
       }
     }),
   )
 
   case resp.status {
     200 -> Ok(resp.body)
-    429 -> Error(erro.ErroIA("rate limit Gemini"))
-    status ->
-      Error(erro.ErroIA("Gemini retornou status " <> int.to_string(status)))
+    status -> Error(erro.ia_status("Gemini", status))
   }
 }
 
@@ -562,7 +565,7 @@ pub fn extrair_texto_resposta(json_str: String) -> Result(String, Erro) {
         "[Gemini] Resposta sem texto: "
           <> gemini_diagnostico.resumir_resposta_sem_texto(json_str),
       )
-      Error(erro.ErroIA("formato de resposta Gemini inesperado"))
+      Error(erro.ia_invalida("formato de resposta Gemini inesperado"))
     }
     _ -> Ok(texto)
   }

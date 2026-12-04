@@ -1,6 +1,7 @@
 //// Healthcheck: estado do armazenamento, da ponte do WhatsApp, do Telegram e
 //// da BEAM, pelas portas.
 
+import dominio/erro
 import gleam/json
 import portas/armazenamento_porta.{type ArmazenamentoPorta}
 import portas/ponte_porta.{type PontePorta, StatusPonte}
@@ -25,7 +26,7 @@ pub fn detalhada_com_poller(
 ) -> #(Int, String) {
   let #(sqlite_status, sqlite_ok) = case armazenamento.verificar() {
     Ok(Nil) -> #("ok", True)
-    Error(mensagem) -> #(mensagem, False)
+    Error(e) -> #(erro.descricao(e), False)
   }
 
   let #(wa_status, wa_connected, wa_logged_in) = case ponte.checar_status() {
