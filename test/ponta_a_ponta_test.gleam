@@ -188,10 +188,8 @@ fn montar(conn: sqlight.Connection, ponte: Ponte, ia: DespachanteIA) -> Portas {
     config: config_sqlite.criar(conn),
     historico: historico_sqlite.criar(conn),
     fila: fila,
-    prompts: portas_fake.prompt_noop(),
     metricas: met,
     usuarios: usuario_sqlite.criar(conn),
-    grupos: portas_fake.grupo_noop(),
     transacoes: transacao_sqlite.criar(conn),
     provedores_config: portas_fake.provedores_config_ok(),
     anti_spam: portas_fake.anti_spam_ok(),
@@ -251,17 +249,18 @@ fn id_do_chat() -> IdChat {
 /// Espera a transação do chat chegar a `status` (a entrega roda em outro
 /// processo e a auditoria é gravada logo depois do envio).
 fn esperar_status(
-  portas: Portas,
+  conn: sqlight.Connection,
   status: transacao.StatusTransacao,
   tentativas: Int,
 ) -> List(transacao.Transacao) {
-  let assert Ok(transacoes) = portas.transacoes.obter_por_chat(id_do_chat())
+  let assert Ok(transacoes) =
+    transacao_sqlite.obter_por_chat(conn, id_do_chat())
   case list.any(transacoes, fn(tx) { tx.status == status }), tentativas {
     True, _ -> transacoes
     False, 0 -> panic as "transação não chegou ao status esperado"
     False, _ -> {
       process.sleep(20)
-      esperar_status(portas, status, tentativas - 1)
+      esperar_status(conn, status, tentativas - 1)
     }
   }
 }
@@ -299,7 +298,7 @@ pub fn foto_vai_a_ia_e_a_descricao_volta_pela_ponte_test() {
   string.contains(corpo, "\"chat_id\":\"" <> chat <> "\"") |> should.be_true
 
   // Auditoria: a descrição ficou registrada como entregue.
-  let transacoes = esperar_status(portas, Entregue, 100)
+  let transacoes = esperar_status(conn, Entregue, 100)
   list.any(transacoes, fn(tx) {
     tx.status == Entregue && string.contains(tx.conteudo, "xícara de café")
   })
@@ -325,7 +324,7 @@ pub fn texto_solto_recebe_a_apresentacao_sem_chamar_a_ia_test() {
   let corpo = esperar_envio(ponte, "Eu sou a Amélie")
   // Responde citando a mensagem recebida.
   string.contains(corpo, "\"quoted_message_id\":\"M2\"") |> should.be_true
-  let _ = esperar_status(portas, Entregue, 100)
+  let _ = esperar_status(conn, Entregue, 100)
   Nil
 }
 
@@ -344,7 +343,7 @@ pub fn comando_responde_sem_chamar_a_ia_test() {
 
   let _ = esperar_envio(ponte, ".reset")
   // Espera a auditoria antes de a conexão com o banco fechar.
-  let _ = esperar_status(portas, Entregue, 100)
+  let _ = esperar_status(conn, Entregue, 100)
   Nil
 }
 
@@ -360,16 +359,16 @@ pub fn resposta_espera_a_sessao_voltar_e_sai_pela_fila_offline_test() {
   // A ponte recusou: a falha fica gravada e a resposta não se perde. (Esperar
   // `Pendente` não serve: toda transação nasce assim, antes do envio.)
   let _ = esperar_envio(ponte, "Resposta guardada.")
-  let _ = esperar_status(portas, transacao.Falha, 100)
+  let _ = esperar_status(conn, transacao.Falha, 100)
 
   // A sessão volta e a fila offline faz o reenvio.
   process.send(ponte.modo, Definir(NoAr))
   let assert Ok(fila) =
     fila_offline.iniciar(portas.transacoes, portas.mensageiro, portas.ponte, 3)
-  process.send(fila, fila_offline.ProcessarPendentes)
+  fila_offline.disparar(fila)
 
   let _ = esperar_envio(ponte, "Resposta guardada.")
-  let _ = esperar_status(portas, Entregue, 100)
+  let _ = esperar_status(conn, Entregue, 100)
   Nil
 }
 

@@ -9,8 +9,6 @@ import gleeunit/should
 import helpers/fixtures
 import helpers/portas_fake
 import portas/telegram_porta
-import shell/fila_midia
-import shell/metricas
 import shell/tratador/base.{Portas}
 import shell/tratador_mensagem
 
@@ -88,33 +86,12 @@ pub fn update_sem_texto_retorna_none_test() {
 
 pub fn fluxo_telegram_com_handler_mensagem_test() {
   let ref_envio = process.new_subject()
-  let assert Ok(filas) = fila_midia.iniciar_todas()
-  let assert Ok(met) = metricas.iniciar()
-
+  let cfg =
+    config.Config(..fixtures.config_padrao(), chat_id: fixtures.id("tg:555444"))
   let portas =
     Portas(
+      ..portas_fake.portas_ok(cfg, "Olá humano! Sou a Amélie no Telegram."),
       mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok(
-        "Olá humano! Sou a Amélie no Telegram.",
-      ),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:555444"),
-        ),
-      ),
-      historico: portas_fake.historico_vazio(),
-      fila: filas,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met,
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: portas_fake.anti_spam_ok(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
 
   let json =
@@ -133,33 +110,16 @@ pub fn fluxo_telegram_com_handler_mensagem_test() {
 
 pub fn fluxo_telegram_conversa_ia_test() {
   let ref_envio = process.new_subject()
-  let assert Ok(filas) = fila_midia.iniciar_todas()
-  let assert Ok(met) = metricas.iniciar()
-
+  let cfg =
+    config.Config(..fixtures.config_padrao(), chat_id: fixtures.id("tg:555444"))
   let portas =
     Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok(
+      ..portas_fake.portas_ok(
+        cfg,
         "Olá! Sou a Amélie no Telegram. Como posso te ajudar hoje?",
       ),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:555444"),
-        ),
-      ),
+      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
       historico: portas_fake.historico_com_midia(),
-      fila: filas,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met,
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: portas_fake.anti_spam_ok(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
 
   let json =
@@ -178,33 +138,15 @@ pub fn fluxo_telegram_conversa_ia_test() {
 
 pub fn fluxo_telegram_conversa_ia_sem_midia_orienta_test() {
   let ref_envio = process.new_subject()
-  let filas = fila_midia.iniciar_todas() |> should.be_ok
-  let met = metricas.iniciar() |> should.be_ok
-
+  let cfg =
+    config.Config(..fixtures.config_padrao(), chat_id: fixtures.id("tg:555444"))
   let portas =
     Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok(
+      ..portas_fake.portas_ok(
+        cfg,
         "Olá! Sou a Amélie no Telegram. Como posso te ajudar hoje?",
       ),
-      config: portas_fake.config_ok(
-        config.Config(
-          ..fixtures.config_padrao(),
-          chat_id: fixtures.id("tg:555444"),
-        ),
-      ),
-      historico: portas_fake.historico_vazio(),
-      fila: filas,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met,
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: portas_fake.anti_spam_ok(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
+      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
     )
 
   let json =

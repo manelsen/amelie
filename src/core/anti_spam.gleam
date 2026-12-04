@@ -1,6 +1,5 @@
-// core/anti_spam.gleam
-// Lógica pura de rate limiting por token bucket e mitigação progressiva de spam.
-// Totalmente determinística: recebe estado e timestamps, retorna novo estado e decisão.
+//// Lógica pura de rate limiting por token bucket e mitigação progressiva de spam.
+//// Totalmente determinística: recebe estado e timestamps, retorna novo estado e decisão.
 
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Conteudo}
@@ -91,7 +90,7 @@ pub type DecisaoAntiSpam {
   Silenciado(notificar_admin: Option(String))
 }
 
-pub type RegistroChat {
+type RegistroChat {
   RegistroChat(
     tokens: Float,
     ultimo_ts_ms: Int,
@@ -105,11 +104,50 @@ pub type RegistroChat {
   )
 }
 
-pub type EstadoAntiSpam =
-  Dict(IdChat, RegistroChat)
+/// Estado interno encapsulado do controle anti-spam por chat.
+pub opaque type EstadoAntiSpam {
+  EstadoAntiSpam(chats: Dict(IdChat, RegistroChat))
+}
 
 pub fn novo_estado() -> EstadoAntiSpam {
-  dict.new()
+  EstadoAntiSpam(chats: dict.new())
+}
+
+/// Quantidade de chats rastreados atualmente em memória.
+pub fn quantidade_chats(estado: EstadoAntiSpam) -> Int {
+  dict.size(estado.chats)
+}
+
+/// Nível atual de strikes registrado para `chat_id` (0 se ausente).
+pub fn strikes_de(estado: EstadoAntiSpam, chat_id: IdChat) -> Int {
+  case dict.get(estado.chats, chat_id) {
+    Ok(reg) -> reg.strikes
+    Error(Nil) -> 0
+  }
+}
+
+/// Timestamp em ms até quando `chat_id` está em quarentena/pausa (0 se livre).
+pub fn quarentena_ate_ms(estado: EstadoAntiSpam, chat_id: IdChat) -> Int {
+  case dict.get(estado.chats, chat_id) {
+    Ok(reg) -> reg.quarentena_ate_ms
+    Error(Nil) -> 0
+  }
+}
+
+/// Saldo atual de tokens do balde para `chat_id` (ou `max_tokens` se ausente).
+pub fn tokens_de(estado: EstadoAntiSpam, chat_id: IdChat) -> Float {
+  case dict.get(estado.chats, chat_id) {
+    Ok(reg) -> reg.tokens
+    Error(Nil) -> max_tokens
+  }
+}
+
+fn salvar_registro(
+  estado: EstadoAntiSpam,
+  chat_id: IdChat,
+  reg: RegistroChat,
+) -> EstadoAntiSpam {
+  EstadoAntiSpam(chats: dict.insert(estado.chats, chat_id, reg))
 }
 
 // ---------------------------------------------------------------------------
@@ -167,7 +205,7 @@ fn obter_registro(
   chat_id: IdChat,
   agora_ms: Int,
 ) -> RegistroChat {
-  case dict.get(estado, chat_id) {
+  case dict.get(estado.chats, chat_id) {
     Ok(r) -> r
     Error(_) ->
       RegistroChat(
@@ -254,7 +292,7 @@ pub fn avaliar_atrasada(
     Permitido,
   ))
   let dia_atual = agora_ms / dia_ms
-  case dict.get(estado, chat_id) {
+  case dict.get(estado.chats, chat_id) {
     Ok(reg) if agora_ms < reg.quarentena_ate_ms && reg.strikes >= 3 -> #(
       estado,
       Silenciado(None),
@@ -275,7 +313,7 @@ pub fn avaliar_atrasada(
           dia: dia_atual,
           mensagens_no_dia: proxima_contagem_diaria(contagem),
         )
-      #(dict.insert(estado, chat_id, novo_reg), decisao)
+      #(salvar_registro(estado, chat_id, novo_reg), decisao)
     }
   }
 }
@@ -315,13 +353,16 @@ fn avaliar_em_quarentena(
   let em_carencia =
     reg.strikes < 3 && agora_ms - inicio_pausa < carencia_reincidencia_ms
   use <- bool.guard(em_carencia, #(
-    dict.insert(estado, chat_id, tocar(reg, agora_ms)),
+    salvar_registro(estado, chat_id, tocar(reg, agora_ms)),
     Descartado,
   ))
   case reg.strikes >= 3 {
     // Já está no Strike 3 (Quarentena/Blackhole): descarte silencioso sem notificar de novo.
     True -> {
-      #(dict.insert(estado, chat_id, tocar(reg, agora_ms)), Silenciado(None))
+      #(
+        salvar_registro(estado, chat_id, tocar(reg, agora_ms)),
+        Silenciado(None),
+      )
     }
     // Reincidência durante Strike 2 (timeout de 5 min) -> escala para Strike 3 (Jail 30m)
     False ->
@@ -340,7 +381,10 @@ fn avaliar_em_quarentena(
               strikes: 3,
               quarentena_ate_ms: agora_ms + quarentena_strike3_ms,
             )
-          #(dict.insert(estado, chat_id, novo_reg), Silenciado(Some(alerta)))
+          #(
+            salvar_registro(estado, chat_id, novo_reg),
+            Silenciado(Some(alerta)),
+          )
         }
         // Reincidência durante Strike 1 (cooldown de 30s) -> escala para Strike 2 (Timeout 5m)
         False -> {
@@ -352,7 +396,7 @@ fn avaliar_em_quarentena(
               strikes: 2,
               quarentena_ate_ms: agora_ms + cooldown_strike2_ms,
             )
-          #(dict.insert(estado, chat_id, novo_reg), AvisoLimite(aviso, 2))
+          #(salvar_registro(estado, chat_id, novo_reg), AvisoLimite(aviso, 2))
         }
       }
   }
@@ -403,7 +447,7 @@ fn avaliar_livre(
           dia: reg.dia,
           mensagens_no_dia: reg.mensagens_no_dia,
         )
-      #(dict.insert(estado, chat_id, novo_reg), Silenciado(Some(alerta)))
+      #(salvar_registro(estado, chat_id, novo_reg), Silenciado(Some(alerta)))
     }
 
     False -> {
@@ -449,7 +493,7 @@ fn avaliar_livre(
               dia: dia_atual,
               mensagens_no_dia: proxima_contagem_diaria(contagem),
             )
-          #(dict.insert(estado, chat_id, novo_reg), decisao)
+          #(salvar_registro(estado, chat_id, novo_reg), decisao)
         }
 
         False -> {
@@ -508,7 +552,7 @@ fn avaliar_livre(
               ),
             )
           }
-          #(dict.insert(estado, chat_id, novo_reg), decisao)
+          #(salvar_registro(estado, chat_id, novo_reg), decisao)
         }
       }
     }
@@ -525,8 +569,13 @@ pub fn desbloquear(
   alvo: String,
 ) -> #(EstadoAntiSpam, Bool) {
   let restante =
-    dict.filter(estado, fn(chat_id, _) { !id_chat.corresponde(chat_id, alvo) })
-  #(restante, dict.size(restante) < dict.size(estado))
+    dict.filter(estado.chats, fn(chat_id, _) {
+      !id_chat.corresponde(chat_id, alvo)
+    })
+  #(
+    EstadoAntiSpam(chats: restante),
+    dict.size(restante) < dict.size(estado.chats),
+  )
 }
 
 /// Consulta, sem gastar tokens, se a próxima mensagem do chat cairia na
@@ -539,7 +588,7 @@ pub fn em_quarentena(
   atrasada: Bool,
   agora_ms: Int,
 ) -> Bool {
-  case dict.get(estado, chat_id) {
+  case dict.get(estado.chats, chat_id) {
     Ok(reg) ->
       agora_ms < reg.quarentena_ate_ms && { !atrasada || reg.strikes >= 3 }
     Error(Nil) -> False
@@ -547,7 +596,7 @@ pub fn em_quarentena(
 }
 
 pub fn contar_silenciados(estado: EstadoAntiSpam, agora_ms: Int) -> Int {
-  dict.fold(estado, 0, fn(acc, _chat_id, reg) {
+  dict.fold(estado.chats, 0, fn(acc, _chat_id, reg) {
     case agora_ms < reg.quarentena_ate_ms && reg.strikes >= 3 {
       True -> acc + 1
       False -> acc
@@ -562,11 +611,13 @@ pub fn limpar_inativos(
 ) -> EstadoAntiSpam {
   let hoje = agora_ms / dia_ms
   // Registro com contagem de hoje fica, senão uma pausa curta zeraria o teto.
-  dict.filter(estado, fn(_k, reg) {
-    agora_ms < reg.quarentena_ate_ms
-    || agora_ms - reg.ultimo_ts_ms < ttl_inatividade_ms
-    || { reg.dia == hoje && reg.mensagens_no_dia > 0 }
-  })
+  EstadoAntiSpam(
+    chats: dict.filter(estado.chats, fn(_k, reg) {
+      agora_ms < reg.quarentena_ate_ms
+      || agora_ms - reg.ultimo_ts_ms < ttl_inatividade_ms
+      || { reg.dia == hoje && reg.mensagens_no_dia > 0 }
+    }),
+  )
 }
 
 // ---------------------------------------------------------------------------

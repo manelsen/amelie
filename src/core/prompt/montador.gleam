@@ -1,6 +1,6 @@
 // Monta prompts para a IA. Puro — sem efeitos.
 
-import dominio/config.{type Config, Curto, Longo, Normal}
+import dominio/config.{type Config, Curto, Longo}
 import dominio/mensagem.{type Turno, TurnoAssistente, TurnoUsuario}
 import gleam/int
 import gleam/list
@@ -114,7 +114,6 @@ fn sufixo_modo(config: Config) -> String {
     Longo ->
       " Forneça uma descrição completa e detalhada, incluindo todos os elementos visíveis, cores, textos, posições e contexto."
     Curto -> " Seja concisa e objetiva na descrição."
-    Normal -> ""
   }
 }
 

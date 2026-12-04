@@ -5,7 +5,6 @@
 import core/anti_spam
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Conteudo}
-import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
@@ -94,7 +93,9 @@ fn tratar(
   case msg {
     Verificar(chat_id, remetente, peso, conta_flood, agora_ms, resposta) -> {
       // Poda proativa se o dicionário exceder limite de capacidade
-      let dados_atuais = case dict.size(estado.dados) >= max_chats_em_memoria {
+      let dados_atuais = case
+        anti_spam.quantidade_chats(estado.dados) >= max_chats_em_memoria
+      {
         True ->
           anti_spam.limpar_inativos(estado.dados, agora_ms, ttl_inatividade_ms)
         False -> estado.dados

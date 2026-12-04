@@ -1,4 +1,4 @@
-// Ações sobre a conversa: histórico, resumo, mídia, prompts e modelo.
+// Ações sobre a conversa: histórico, resumo, mídia e modelo.
 
 import core/acessibilidade
 import core/privacidade
@@ -15,7 +15,6 @@ import gleam/bool
 import gleam/list
 import gleam/option
 import gleam/result
-import gleam/string
 import logging
 import shell/despachante_ia
 import shell/fila_midia
@@ -73,45 +72,6 @@ pub fn enfileirar_midia(
       metricas: portas.metricas,
     ),
   )
-}
-
-pub fn ativar_prompt(
-  chat_id: IdChat,
-  nome: String,
-  cfg: Config,
-  portas: Portas,
-) -> Result(Nil, Erro) {
-  use maybe_texto <- result.try(portas.prompts.obter(chat_id, nome))
-  case maybe_texto {
-    option.Some(texto) -> {
-      let nova = config.Config(..cfg, prompt_sistema: option.Some(texto))
-      use _ <- result.try(portas.config.salvar(nova))
-      responder(chat_id, "Prompt `" <> nome <> "` ativado.", portas)
-    }
-    option.None ->
-      responder(chat_id, "Prompt `" <> nome <> "` não encontrado.", portas)
-  }
-}
-
-pub fn listar_prompts(chat_id: IdChat, portas: Portas) -> Result(Nil, Erro) {
-  use nomes <- result.try(portas.prompts.listar(chat_id))
-  let texto = case nomes {
-    [] -> "Nenhum prompt salvo."
-    _ ->
-      "*Prompts salvos:*\n\n"
-      <> string.join(list.map(nomes, fn(n) { "- `" <> n <> "`" }), "\n")
-  }
-  responder(chat_id, texto, portas)
-}
-
-pub fn formatar_lista(
-  titulo: String,
-  itens: Result(List(String), Erro),
-) -> String {
-  case itens {
-    Ok(itens) -> titulo <> "\n" <> string.join(itens, "\n")
-    Error(_) -> "Vazio ou Erro"
-  }
 }
 
 pub fn resumir_historico(

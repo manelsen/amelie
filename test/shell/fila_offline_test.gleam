@@ -45,18 +45,12 @@ pub fn retry_sucesso_marca_entregue_test() {
   let ref_entregue = process.new_subject()
   let transacoes =
     TransacaoPorta(
-      registrar: fn(tx) { Ok(tx) },
-      atualizar_status: fn(_, _) { Ok(Nil) },
-      atualizar_erro: fn(_, _, _) { Ok(Nil) },
+      ..portas_fake.transacao_noop(),
       obter_pendentes: fn() { Ok([tx_pendente(99, 1)]) },
-      obter_por_chat: fn(_) { Ok([]) },
       marcar_entregue: fn(id) {
         process.send(ref_entregue, id)
         Ok(Nil)
       },
-      limpar_antigas: fn() { Ok(Nil) },
-      foi_recebida: fn(_, _) { Ok(False) },
-      marcar_recebida: fn(_, _) { Ok(Nil) },
     )
   let mensageiro =
     MensageiroPorta(
@@ -67,8 +61,8 @@ pub fn retry_sucesso_marca_entregue_test() {
 
   let assert Ok(fila) =
     fila_offline.iniciar(transacoes, mensageiro, ponte_ok(), 3)
-  process.send(fila, fila_offline.ProcessarPendentes)
-  process.sleep(50)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
 
   let assert Ok(id) = process.receive(ref_entregue, 100)
   id |> should.equal(99)
@@ -82,18 +76,12 @@ pub fn retry_falha_atualiza_tentativas_test() {
   let ref_erro = process.new_subject()
   let transacoes =
     TransacaoPorta(
-      registrar: fn(tx) { Ok(tx) },
-      atualizar_status: fn(_, _) { Ok(Nil) },
+      ..portas_fake.transacao_noop(),
       atualizar_erro: fn(id, _msg, tentativas) {
         process.send(ref_erro, #(id, tentativas))
         Ok(Nil)
       },
       obter_pendentes: fn() { Ok([tx_pendente(5, 1)]) },
-      obter_por_chat: fn(_) { Ok([]) },
-      marcar_entregue: fn(_) { Ok(Nil) },
-      limpar_antigas: fn() { Ok(Nil) },
-      foi_recebida: fn(_, _) { Ok(False) },
-      marcar_recebida: fn(_, _) { Ok(Nil) },
     )
   let mensageiro =
     MensageiroPorta(
@@ -104,8 +92,8 @@ pub fn retry_falha_atualiza_tentativas_test() {
 
   let assert Ok(fila) =
     fila_offline.iniciar(transacoes, mensageiro, ponte_ok(), 3)
-  process.send(fila, fila_offline.ProcessarPendentes)
-  process.sleep(50)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
 
   let assert Ok(#(id, tentativas)) = process.receive(ref_erro, 100)
   id |> should.equal(5)
@@ -120,18 +108,12 @@ pub fn retry_descarta_apos_max_tentativas_test() {
   let ref_status = process.new_subject()
   let transacoes =
     TransacaoPorta(
-      registrar: fn(tx) { Ok(tx) },
+      ..portas_fake.transacao_noop(),
       atualizar_status: fn(id, status) {
         process.send(ref_status, #(id, status))
         Ok(Nil)
       },
-      atualizar_erro: fn(_, _, _) { Ok(Nil) },
       obter_pendentes: fn() { Ok([tx_pendente(3, 3)]) },
-      obter_por_chat: fn(_) { Ok([]) },
-      marcar_entregue: fn(_) { Ok(Nil) },
-      limpar_antigas: fn() { Ok(Nil) },
-      foi_recebida: fn(_, _) { Ok(False) },
-      marcar_recebida: fn(_, _) { Ok(Nil) },
     )
   let mensageiro =
     MensageiroPorta(
@@ -142,8 +124,8 @@ pub fn retry_descarta_apos_max_tentativas_test() {
 
   let assert Ok(fila) =
     fila_offline.iniciar(transacoes, mensageiro, ponte_ok(), 3)
-  process.send(fila, fila_offline.ProcessarPendentes)
-  process.sleep(50)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
 
   let assert Ok(#(id, status)) = process.receive(ref_status, 100)
   id |> should.equal(3)
@@ -156,18 +138,7 @@ pub fn retry_descarta_apos_max_tentativas_test() {
 
 pub fn sem_pendentes_nao_envia_test() {
   let ref_enviou = process.new_subject()
-  let transacoes =
-    TransacaoPorta(
-      registrar: fn(tx) { Ok(tx) },
-      atualizar_status: fn(_, _) { Ok(Nil) },
-      atualizar_erro: fn(_, _, _) { Ok(Nil) },
-      obter_pendentes: fn() { Ok([]) },
-      obter_por_chat: fn(_) { Ok([]) },
-      marcar_entregue: fn(_) { Ok(Nil) },
-      limpar_antigas: fn() { Ok(Nil) },
-      foi_recebida: fn(_, _) { Ok(False) },
-      marcar_recebida: fn(_, _) { Ok(Nil) },
-    )
+  let transacoes = portas_fake.transacao_noop()
   let mensageiro =
     MensageiroPorta(
       enviar: fn(_, _) {
@@ -180,8 +151,8 @@ pub fn sem_pendentes_nao_envia_test() {
 
   let assert Ok(fila) =
     fila_offline.iniciar(transacoes, mensageiro, ponte_ok(), 3)
-  process.send(fila, fila_offline.ProcessarPendentes)
-  process.sleep(50)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
 
   process.receive(ref_enviou, 50) |> should.be_error
 }
@@ -206,17 +177,9 @@ pub fn tx_sem_id_e_ignorada_test() {
       erro: None,
     )
   let transacoes =
-    TransacaoPorta(
-      registrar: fn(tx) { Ok(tx) },
-      atualizar_status: fn(_, _) { Ok(Nil) },
-      atualizar_erro: fn(_, _, _) { Ok(Nil) },
-      obter_pendentes: fn() { Ok([tx_sem_id]) },
-      obter_por_chat: fn(_) { Ok([]) },
-      marcar_entregue: fn(_) { Ok(Nil) },
-      limpar_antigas: fn() { Ok(Nil) },
-      foi_recebida: fn(_, _) { Ok(False) },
-      marcar_recebida: fn(_, _) { Ok(Nil) },
-    )
+    TransacaoPorta(..portas_fake.transacao_noop(), obter_pendentes: fn() {
+      Ok([tx_sem_id])
+    })
   let mensageiro =
     MensageiroPorta(
       enviar: fn(_, _) {
@@ -229,8 +192,8 @@ pub fn tx_sem_id_e_ignorada_test() {
 
   let assert Ok(fila) =
     fila_offline.iniciar(transacoes, mensageiro, ponte_ok(), 3)
-  process.send(fila, fila_offline.ProcessarPendentes)
-  process.sleep(50)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
 
   process.receive(ref_enviou, 50) |> should.be_error
 }
@@ -269,18 +232,12 @@ pub fn retry_descarta_imediatamente_em_erro_definitivo_test() {
   let ref_status = process.new_subject()
   let transacoes =
     TransacaoPorta(
-      registrar: fn(tx) { Ok(tx) },
+      ..portas_fake.transacao_noop(),
       atualizar_status: fn(id, status) {
         process.send(ref_status, #(id, status))
         Ok(Nil)
       },
-      atualizar_erro: fn(_, _, _) { Ok(Nil) },
       obter_pendentes: fn() { Ok([tx_pendente(7, 1)]) },
-      obter_por_chat: fn(_) { Ok([]) },
-      marcar_entregue: fn(_) { Ok(Nil) },
-      limpar_antigas: fn() { Ok(Nil) },
-      foi_recebida: fn(_, _) { Ok(False) },
-      marcar_recebida: fn(_, _) { Ok(Nil) },
     )
   let mensageiro =
     MensageiroPorta(
@@ -298,8 +255,8 @@ pub fn retry_descarta_imediatamente_em_erro_definitivo_test() {
   // tentativas_max é 5, mas deve descartar NA PRIMEIRA tentativa pois o erro é definitivo!
   let assert Ok(fila) =
     fila_offline.iniciar(transacoes, mensageiro, ponte_ok(), 5)
-  process.send(fila, fila_offline.ProcessarPendentes)
-  process.sleep(50)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
 
   let assert Ok(#(id, status)) = process.receive(ref_status, 100)
   id |> should.equal(7)
@@ -343,7 +300,7 @@ fn transacoes_capturar(
   pendentes: List(t.Transacao),
 ) -> TransacaoPorta {
   TransacaoPorta(
-    registrar: fn(tx) { Ok(tx) },
+    ..portas_fake.transacao_noop(),
     atualizar_status: fn(id, status) {
       process.send(ref, AtualizouStatus(id, status))
       Ok(Nil)
@@ -353,11 +310,6 @@ fn transacoes_capturar(
       Ok(Nil)
     },
     obter_pendentes: fn() { Ok(pendentes) },
-    obter_por_chat: fn(_) { Ok([]) },
-    marcar_entregue: fn(_) { Ok(Nil) },
-    limpar_antigas: fn() { Ok(Nil) },
-    foi_recebida: fn(_, _) { Ok(False) },
-    marcar_recebida: fn(_, _) { Ok(Nil) },
   )
 }
 
@@ -388,8 +340,8 @@ fn processar(
       ponte,
       3,
     )
-  process.send(fila, fila_offline.ProcessarPendentes)
-  process.sleep(50)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
   coletar(ref, [])
 }
 
@@ -476,25 +428,41 @@ pub fn sessao_fora_ve_o_prazo_de_todas_as_do_chat_test() {
 }
 
 // ---------------------------------------------------------------------------
-// Laço de agendamento
+// Agendamento periódico interno
 // ---------------------------------------------------------------------------
 
-// Com a fila sem dono (reiniciando), o laço não morre nem derruba quem o
-// disparou; quando o nome volta a ter dono, os pedidos voltam a chegar.
-pub fn laco_sobrevive_a_nome_sem_dono_test() {
-  let nome = process.new_name("fila_offline_ausente")
-  let fila = process.named_subject(nome)
+pub fn ator_periodico_dispara_ciclos_sozinho_test() {
+  let ref_entregue = process.new_subject()
+  let transacoes =
+    TransacaoPorta(
+      ..portas_fake.transacao_noop(),
+      obter_pendentes: fn() { Ok([tx_pendente(42, 0)]) },
+      marcar_entregue: fn(id) {
+        process.send(ref_entregue, id)
+        Ok(Nil)
+      },
+    )
+  let mensageiro =
+    MensageiroPorta(
+      enviar: fn(_, _) { Ok(Nil) },
+      enviar_citando: fn(_, _, _, _) { Ok(Nil) },
+      reagir: fn(_, _, _, _) { Ok(Nil) },
+    )
+  let nome = process.new_name("fila_offline_periodica")
+  let assert Ok(iniciado) =
+    fila_offline.iniciar_actor_periodico(
+      transacoes,
+      mensageiro,
+      ponte_ok(),
+      3,
+      Some(10),
+      Some(nome),
+    )
 
-  let laco = fila_offline.agendar_processamento(fila, 10)
-  // Algumas voltas com o nome sem dono.
-  process.sleep(50)
-  process.is_alive(laco) |> should.be_true
-
-  let assert Ok(Nil) = process.register(process.self(), nome)
-  process.receive(fila, 1000)
-  |> should.equal(Ok(fila_offline.ProcessarPendentes))
-
-  process.kill(laco)
+  // O primeiro Tick dispara após 10ms sem enviar nada manualmente.
+  process.receive(ref_entregue, 1000) |> should.equal(Ok(42))
+  process.unlink(iniciado.pid)
+  process.kill(iniciado.pid)
   let _ = process.unregister(nome)
   Nil
 }

@@ -6,6 +6,5 @@ pub type ConfigPorta {
   ConfigPorta(
     obter: fn(IdChat) -> Result(Config, Erro),
     salvar: fn(Config) -> Result(Nil, Erro),
-    resetar: fn(IdChat) -> Result(Nil, Erro),
   )
 }

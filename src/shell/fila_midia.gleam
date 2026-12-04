@@ -1,5 +1,5 @@
-// Fila de mídia — executa processamento assíncrono de imagem, áudio, vídeo e documento.
-// Shell: tem side effects (chama IA, envia mensagens).
+//// Fila de mídia — executa processamento assíncrono de imagem, áudio, vídeo e documento.
+//// Shell: tem side effects (chama IA, envia mensagens).
 
 import core/acessibilidade
 import core/metricas_resumo
@@ -67,7 +67,7 @@ pub type Contexto {
   )
 }
 
-pub type MensagemFila {
+pub opaque type MensagemFila {
   Enfileirar(chat_id: IdChat, msg: Mensagem, tipo: TipoMidia, ctx: Contexto)
   Parar
 }

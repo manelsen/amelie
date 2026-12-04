@@ -16,20 +16,17 @@ import portas/historico_porta
 import portas/ia_porta
 import shell/despachante_ia
 import shell/fila_midia
-import shell/metricas
 import shell/tratador/base
 import shell/tratador_mensagem
 
 @external(erlang, "amelie_ffi", "now_ms")
 fn now_ms() -> Int
 
-fn met() {
-  let assert Ok(m) = metricas.iniciar()
-  m
-}
-
-fn spam() {
-  portas_fake.anti_spam_ok()
+fn portas_capturando(ref) -> base.Portas {
+  base.Portas(
+    ..portas_fake.portas_ok(fixtures.config_padrao(), "resposta"),
+    mensageiro: portas_fake.mensageiro_capturar(ref),
+  )
 }
 
 pub fn tratar_texto_simples_retorna_ok_test() {
@@ -42,29 +39,12 @@ pub fn tratar_texto_simples_retorna_ok_test() {
 
 pub fn tratar_texto_envia_para_whatsapp_test() {
   let ref = process.new_subject()
-  let cfg = fixtures.config_padrao()
   let msg = fixtures.mensagem_texto("teste")
-  let fila = case fila_midia.iniciar_todas() {
-    Ok(f) -> f
-    Error(_) -> panic as "fila"
-  }
   let portas =
     base.Portas(
+      ..portas_fake.portas_ok(fixtures.config_padrao(), "resposta esperada"),
       mensageiro: portas_fake.mensageiro_capturar(ref),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta esperada"),
-      config: portas_fake.config_ok(cfg),
       historico: portas_fake.historico_com_midia(),
-      fila: fila,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
   let _ = tratador_mensagem.tratar(msg, portas)
   // Verifica que whatsapp recebeu a mensagem
@@ -77,29 +57,11 @@ pub fn tratar_texto_envia_para_whatsapp_test() {
 
 pub fn tratar_texto_frio_sem_midia_orienta_usuario_test() {
   let ref = process.new_subject()
-  let cfg = fixtures.config_padrao()
   let msg = fixtures.mensagem_texto("me dá um conselho")
-  let fila = case fila_midia.iniciar_todas() {
-    Ok(f) -> f
-    Error(_) -> panic as "fila"
-  }
   let portas =
     base.Portas(
+      ..portas_fake.portas_ok(fixtures.config_padrao(), "resposta esperada"),
       mensageiro: portas_fake.mensageiro_capturar(ref),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta esperada"),
-      config: portas_fake.config_ok(cfg),
-      historico: portas_fake.historico_vazio(),
-      fila: fila,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
   let _ = tratador_mensagem.tratar(msg, portas)
   let received = process.receive(ref, 1000)
@@ -112,27 +74,10 @@ pub fn tratar_texto_frio_sem_midia_orienta_usuario_test() {
 pub fn tratar_texto_marca_transacao_entregue_test() {
   let ref = process.new_subject()
   let msg = fixtures.mensagem_texto("teste")
-  let fila = case fila_midia.iniciar_todas() {
-    Ok(f) -> f
-    Error(_) -> panic as "fila"
-  }
   let portas =
     base.Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta esperada"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_vazio(),
-      fila: fila,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
+      ..portas_fake.portas_ok(fixtures.config_padrao(), "resposta esperada"),
       transacoes: portas_fake.transacao_capturar(ref),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
   let result = tratador_mensagem.tratar(msg, portas)
   result |> should.be_ok
@@ -145,27 +90,11 @@ pub fn tratar_texto_marca_transacao_entregue_test() {
 pub fn tratar_texto_falha_fica_na_fila_test() {
   let ref = process.new_subject()
   let msg = fixtures.mensagem_texto("teste")
-  let fila = case fila_midia.iniciar_todas() {
-    Ok(f) -> f
-    Error(_) -> panic as "fila"
-  }
   let portas =
     base.Portas(
+      ..portas_fake.portas_ok(fixtures.config_padrao(), "resposta esperada"),
       mensageiro: portas_fake.mensageiro_erro(erro.comunicacao("offline")),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta esperada"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_vazio(),
-      fila: fila,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
       transacoes: portas_fake.transacao_capturar(ref),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
   let result = tratador_mensagem.tratar(msg, portas)
   result |> should.be_ok
@@ -176,27 +105,10 @@ pub fn tratar_texto_falha_fica_na_fila_test() {
 
 pub fn tratar_erro_config_retorna_erro_test() {
   let msg = fixtures.mensagem_texto("Olá")
-  let fila = case fila_midia.iniciar_todas() {
-    Ok(f) -> f
-    Error(_) -> panic as "fila"
-  }
   let portas =
     base.Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
-      despachante_ia: portas_fake.despachante_ia_ok("ok"),
+      ..portas_fake.portas_ok(fixtures.config_padrao(), "ok"),
       config: portas_fake.config_erro(erro.ErroBancoDados("DB offline")),
-      historico: portas_fake.historico_vazio(),
-      fila: fila,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
   let result = tratador_mensagem.tratar(msg, portas)
   result |> should.be_error
@@ -204,29 +116,13 @@ pub fn tratar_erro_config_retorna_erro_test() {
 
 pub fn tratar_erro_ia_retorna_erro_test() {
   let msg = fixtures.mensagem_texto("Olá")
-  let fila = case fila_midia.iniciar_todas() {
-    Ok(f) -> f
-    Error(_) -> panic as "fila"
-  }
   let portas =
     base.Portas(
-      mensageiro: portas_fake.mensageiro_ok(),
+      ..portas_fake.portas_ok(fixtures.config_padrao(), "ok"),
       despachante_ia: portas_fake.despachante_ia_erro(erro.ia_transitoria(
         "timeout",
       )),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
       historico: portas_fake.historico_com_midia(),
-      fila: fila,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
   let result = tratador_mensagem.tratar(msg, portas)
   result |> should.be_error
@@ -271,24 +167,7 @@ pub fn extrair_trace_id_test() {
 
 pub fn tratar_com_rate_limit_envia_aviso_ao_usuario_test() {
   let ref = process.new_subject()
-  let portas =
-    base.Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_vazio(),
-      fila: fila_midia.iniciar_todas() |> should.be_ok,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando(ref)
 
   // Além do balde e da dívida de mídia adiada (10 + 20), a 31ª foto recebe
   // o aviso.
@@ -301,24 +180,7 @@ pub fn tratar_com_rate_limit_envia_aviso_ao_usuario_test() {
 
 pub fn atrasadas_em_lote_nao_recebem_aviso_de_spam_test() {
   let ref = process.new_subject()
-  let portas =
-    base.Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_vazio(),
-      fila: fila_midia.iniciar_todas() |> should.be_ok,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando(ref)
 
   let img1 =
     Mensagem(..fixtures.mensagem_imagem(), message_id: option.Some("IMG_1"))
@@ -353,25 +215,7 @@ fn buscar_aviso(ref: process.Subject(#(IdChat, String))) -> String {
 
 pub fn tratar_com_unban_admin_test() {
   let ref = process.new_subject()
-  let spam_actor = spam()
-  let portas =
-    base.Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_vazio(),
-      fila: fila_midia.iniciar_todas() |> should.be_ok,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam_actor,
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
-    )
+  let portas = portas_capturando(ref)
 
   // Mensagem de admin executando .unban
   let msg = fixtures.mensagem_comando("unban", "551199999999")
@@ -387,21 +231,8 @@ pub fn tratar_com_rate_limit_registra_incidente_spammer_test() {
   let ref_spam = process.new_subject()
   let portas =
     base.Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_msg),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_vazio(),
-      fila: fila_midia.iniciar_todas() |> should.be_ok,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
+      ..portas_capturando(ref_msg),
       spammers: portas_fake.spammer_capturar(ref_spam),
-      video_contexto: portas_fake.video_contexto_noop(),
-      ponte: portas_fake.ponte_inacessivel(),
     )
 
   // Além do balde e da dívida de mídia adiada (10 + 20), a 31ª foto recebe
@@ -431,24 +262,10 @@ pub fn tratar_followup_video_ativo_responde_e_decrementa_test() {
       criado_em: agora_s - 10,
     )
   let portas =
-    base.Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok(
-        "O carro no vídeo é vermelho.",
-      ),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_com_midia(),
-      fila: fila_midia.iniciar_todas() |> should.be_ok,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_capturar(Some(ctx), ref_video),
-      ponte: portas_fake.ponte_inacessivel(),
+    portas_com_video(
+      ref_envio,
+      portas_fake.despachante_ia_ok("O carro no vídeo é vermelho."),
+      portas_fake.video_contexto_capturar(Some(ctx), ref_video),
     )
 
   let msg = fixtures.mensagem_texto("Que cor é o carro?")
@@ -476,22 +293,10 @@ pub fn tratar_followup_video_expirado_limpa_e_responde_normalmente_test() {
       criado_em: agora_s - 2000,
     )
   let portas =
-    base.Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta normal"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_com_midia(),
-      fila: fila_midia.iniciar_todas() |> should.be_ok,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_capturar(Some(ctx), ref_video),
-      ponte: portas_fake.ponte_inacessivel(),
+    portas_com_video(
+      ref_envio,
+      portas_fake.despachante_ia_ok("resposta normal"),
+      portas_fake.video_contexto_capturar(Some(ctx), ref_video),
     )
 
   let msg = fixtures.mensagem_texto("Que cor é o carro?")
@@ -518,22 +323,10 @@ pub fn tratar_followup_video_esgotado_limpa_e_responde_normalmente_test() {
       criado_em: agora_s - 60,
     )
   let portas =
-    base.Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok("resposta normal"),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_com_midia(),
-      fila: fila_midia.iniciar_todas() |> should.be_ok,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_capturar(Some(ctx), ref_video),
-      ponte: portas_fake.ponte_inacessivel(),
+    portas_com_video(
+      ref_envio,
+      portas_fake.despachante_ia_ok("resposta normal"),
+      portas_fake.video_contexto_capturar(Some(ctx), ref_video),
     )
 
   let msg = fixtures.mensagem_texto("Que cor é o carro?")
@@ -560,24 +353,10 @@ pub fn tratar_followup_video_zera_perguntas_remove_arquivo_test() {
       criado_em: agora_s - 10,
     )
   let portas =
-    base.Portas(
-      mensageiro: portas_fake.mensageiro_capturar(ref_envio),
-      despachante_ia: portas_fake.despachante_ia_ok(
-        "Última resposta sobre o vídeo.",
-      ),
-      config: portas_fake.config_ok(fixtures.config_padrao()),
-      historico: portas_fake.historico_com_midia(),
-      fila: fila_midia.iniciar_todas() |> should.be_ok,
-      prompts: portas_fake.prompt_noop(),
-      metricas: met(),
-      usuarios: portas_fake.usuario_noop(),
-      grupos: portas_fake.grupo_noop(),
-      transacoes: portas_fake.transacao_noop(),
-      provedores_config: portas_fake.provedores_config_ok(),
-      anti_spam: spam(),
-      spammers: portas_fake.spammer_noop(),
-      video_contexto: portas_fake.video_contexto_capturar(Some(ctx), ref_video),
-      ponte: portas_fake.ponte_inacessivel(),
+    portas_com_video(
+      ref_envio,
+      portas_fake.despachante_ia_ok("Última resposta sobre o vídeo."),
+      portas_fake.video_contexto_capturar(Some(ctx), ref_video),
     )
 
   let msg = fixtures.mensagem_texto("Última dúvida?")
@@ -594,23 +373,12 @@ pub fn tratar_followup_video_zera_perguntas_remove_arquivo_test() {
 }
 
 fn portas_com_video(ref, despachante, video_contexto) -> base.Portas {
-  let assert Ok(fila) = fila_midia.iniciar_todas()
   base.Portas(
+    ..portas_fake.portas_ok(fixtures.config_padrao(), "ok"),
     mensageiro: portas_fake.mensageiro_capturar(ref),
     despachante_ia: despachante,
-    config: portas_fake.config_ok(fixtures.config_padrao()),
     historico: portas_fake.historico_com_midia(),
-    fila: fila,
-    prompts: portas_fake.prompt_noop(),
-    metricas: met(),
-    usuarios: portas_fake.usuario_noop(),
-    grupos: portas_fake.grupo_noop(),
-    transacoes: portas_fake.transacao_noop(),
-    provedores_config: portas_fake.provedores_config_ok(),
-    anti_spam: spam(),
-    spammers: portas_fake.spammer_noop(),
     video_contexto: video_contexto,
-    ponte: portas_fake.ponte_inacessivel(),
   )
 }
 
@@ -681,7 +449,6 @@ pub fn album_maior_que_o_balde_e_adiado_com_um_aviso_test() {
     base.Portas(
       ..portas_fake.portas_ok(fixtures.config_padrao(), "Uma foto."),
       mensageiro: portas_fake.mensageiro_capturar(ref),
-      anti_spam: spam(),
       spammers: portas_fake.spammer_capturar(ref_spam),
     )
 

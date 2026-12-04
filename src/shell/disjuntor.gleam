@@ -67,17 +67,19 @@ pub fn avisando(ao_mudar: fn(Transicao) -> Nil) -> Aviso {
   Aviso(..sem_aviso(), ao_mudar: ao_mudar)
 }
 
-pub type EstadoActor {
+type EstadoActor {
   EstadoActor(
     estado: Estado,
     config: Config,
     aviso: Aviso,
+    /// Fonte de tempo em ms (por padrão `sistema.agora_ms`).
+    relogio: fn() -> Int,
     /// O próprio ator, para agendar a reavaliação de uma queda adiada.
     eu: Subject(Mensagem),
   )
 }
 
-pub type Mensagem {
+pub opaque type Mensagem {
   Verificar(Subject(Bool))
   ObterEstado(Subject(Estado))
   Sucesso
@@ -106,9 +108,25 @@ pub fn iniciar_actor(
   name: Option(process.Name(Mensagem)),
   aviso: Aviso,
 ) -> Result(actor.Started(Subject(Mensagem)), actor.StartError) {
+  iniciar_actor_com_relogio(config, name, aviso, sistema.agora_ms)
+}
+
+/// Inicia o ator do disjuntor com relógio configurável para testes determinísticos.
+pub fn iniciar_actor_com_relogio(
+  config: Config,
+  name: Option(process.Name(Mensagem)),
+  aviso: Aviso,
+  relogio: fn() -> Int,
+) -> Result(actor.Started(Subject(Mensagem)), actor.StartError) {
   let builder =
     actor.new_with_initialiser(1000, fn(eu) {
-      EstadoActor(estado: Fechado(0), config: config, aviso: aviso, eu: eu)
+      EstadoActor(
+        estado: Fechado(0),
+        config: config,
+        aviso: aviso,
+        relogio: relogio,
+        eu: eu,
+      )
       |> actor.initialised
       |> actor.returning(eu)
       |> Ok
@@ -145,22 +163,24 @@ fn tratar(
   actor_state: EstadoActor,
   msg: Mensagem,
 ) -> actor.Next(EstadoActor, Mensagem) {
+  let agora = actor_state.relogio()
   case msg {
     Verificar(reply) -> {
-      let #(pode, novo_estado) = checar(actor_state.estado, actor_state.config)
+      let #(pode, novo_estado) =
+        checar_em(actor_state.estado, actor_state.config, agora)
       process.send(reply, pode)
-      actor.continue(mudar(actor_state, novo_estado))
+      actor.continue(mudar(actor_state, novo_estado, agora))
     }
     ObterEstado(reply) -> {
       process.send(reply, actor_state.estado)
       actor.continue(actor_state)
     }
-    Sucesso -> actor.continue(mudar(actor_state, Fechado(0)))
+    Sucesso -> actor.continue(mudar(actor_state, Fechado(0), agora))
     Reavaliar -> {
       // O temporizador e o relógio de parede podem divergir por alguns ms:
       // se ainda faltar tempo, agenda de novo em vez de perder o aviso.
-      let novo = mudar(actor_state, actor_state.estado)
-      case espera_aviso(novo.aviso, sistema.agora_ms()) {
+      let novo = mudar(actor_state, actor_state.estado, agora)
+      case espera_aviso(novo.aviso, agora) {
         Some(espera) -> {
           process.send_after(novo.eu, int.max(espera, 1), Reavaliar)
           Nil
@@ -170,8 +190,9 @@ fn tratar(
       actor.continue(novo)
     }
     Falha -> {
-      let novo_estado = ao_falhar(actor_state.estado, actor_state.config)
-      actor.continue(mudar(actor_state, novo_estado))
+      let novo_estado =
+        ao_falhar_em(actor_state.estado, actor_state.config, agora)
+      actor.continue(mudar(actor_state, novo_estado, agora))
     }
   }
 }
@@ -179,8 +200,7 @@ fn tratar(
 /// Troca o estado e avisa quando o circuito abre ou volta a fechar. Uma queda
 /// que começa calada pelo intervalo mínimo agenda um `Reavaliar` para o fim
 /// dele, para ser avisada mesmo sem novas chamadas ao provedor.
-fn mudar(actor_state: EstadoActor, novo: Estado) -> EstadoActor {
-  let agora = sistema.agora_ms()
+fn mudar(actor_state: EstadoActor, novo: Estado, agora: Int) -> EstadoActor {
   let #(enviar, aviso) =
     decidir_aviso(actor_state.aviso, actor_state.estado, novo, agora)
   case enviar {
@@ -250,7 +270,10 @@ pub fn decidir_aviso(
 }
 
 pub fn checar(estado: Estado, config: Config) -> #(Bool, Estado) {
-  let agora = sistema.agora_ms()
+  checar_em(estado, config, sistema.agora_ms())
+}
+
+fn checar_em(estado: Estado, config: Config, agora: Int) -> #(Bool, Estado) {
   case estado {
     Fechado(_) -> #(True, estado)
     Aberto(ultima) ->
@@ -271,16 +294,20 @@ pub fn checar(estado: Estado, config: Config) -> #(Bool, Estado) {
 }
 
 pub fn ao_falhar(estado: Estado, config: Config) -> Estado {
+  ao_falhar_em(estado, config, sistema.agora_ms())
+}
+
+fn ao_falhar_em(estado: Estado, config: Config, agora: Int) -> Estado {
   case estado {
     Fechado(f) -> {
       let novo = f + 1
       case novo >= config.limite_falhas {
-        True -> Aberto(sistema.agora_ms())
+        True -> Aberto(agora)
         False -> Fechado(novo)
       }
     }
-    SemiAberto(..) -> Aberto(sistema.agora_ms())
-    Aberto(_) -> Aberto(sistema.agora_ms())
+    SemiAberto(..) -> Aberto(agora)
+    Aberto(_) -> Aberto(agora)
   }
 }
 

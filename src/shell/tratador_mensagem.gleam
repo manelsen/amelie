@@ -7,11 +7,10 @@ import core/metricas_resumo
 import core/privacidade
 import core/processador
 import dominio/acao.{
-  AlterarModelo, AtivarPrompt, BuscarUrlEResponder, ConsultarMetricas,
-  ConsultarSpammers, ConsultarStatus, DesbloquearChat, EnfileirarMidia,
-  EnviarResposta, ExcluirPrompt, GerarEEnviar, LimparHistorico, ListarGrupos,
-  ListarPrompts, ListarUsuarios, MidiaVideo, NaoResponder, ResetarWhatsApp,
-  SalvarConfig, SalvarPrompt, SnapshotHistorico, SolicitarPareamento,
+  AlterarModelo, BuscarUrlEResponder, ConsultarSpammers, ConsultarStatus,
+  DesbloquearChat, EnfileirarMidia, EnviarResposta, GerarEEnviar,
+  LimparHistorico, MidiaVideo, NaoResponder, ResetarWhatsApp, SalvarConfig,
+  SnapshotHistorico, SolicitarPareamento,
 }
 import dominio/config.{type Config}
 import dominio/erro.{type Erro}
@@ -32,9 +31,7 @@ import shell/metricas
 import shell/sistema
 import shell/tarefa_isolada
 import shell/tratador/admin
-import shell/tratador/base.{
-  type Portas, avisar, entregar, extrair_trace_id, responder,
-}
+import shell/tratador/base.{type Portas, avisar, entregar, extrair_trace_id}
 import shell/tratador/conversa
 import shell/tratador/respostas_ia
 
@@ -319,15 +316,6 @@ fn processar_mensagem(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
 
   portas.usuarios.registrar(msg.chat_id)
   |> sistema.registrar_falha("Falha ao registrar usuário")
-  case msg.em_grupo {
-    True ->
-      portas.grupos.registrar(
-        msg.chat_id,
-        option.unwrap(msg.nome_grupo, "Grupo"),
-      )
-      |> sistema.registrar_falha("Falha ao registrar grupo")
-    False -> Nil
-  }
 
   metricas.registrar(portas.metricas, metricas_resumo.MensagensProcessadas)
   use e <- result.try_recover(tratar_interno(msg, portas))
@@ -405,34 +393,6 @@ fn executar_acao(
     LimparHistorico(chat_id) -> conversa.limpar_historico(chat_id, cfg, portas)
     EnfileirarMidia(chat_id, tipo) ->
       conversa.enfileirar_midia(chat_id, tipo, msg, cfg, portas)
-    SalvarPrompt(chat_id, nome, texto) ->
-      portas.prompts.definir(chat_id, nome, texto)
-    ExcluirPrompt(chat_id, nome) -> portas.prompts.excluir(chat_id, nome)
-    AtivarPrompt(chat_id, nome) ->
-      conversa.ativar_prompt(chat_id, nome, cfg, portas)
-    ListarPrompts(chat_id) -> conversa.listar_prompts(chat_id, portas)
-    ConsultarMetricas(chat_id) ->
-      responder(
-        chat_id,
-        metricas.formatar(metricas.consultar(portas.metricas)),
-        portas,
-      )
-    ListarUsuarios(chat_id) ->
-      responder(
-        chat_id,
-        conversa.formatar_lista(
-          "👥 Usuários ativos:",
-          portas.usuarios.listar()
-            |> result.map(list.map(_, id_chat.para_texto)),
-        ),
-        portas,
-      )
-    ListarGrupos(chat_id) ->
-      responder(
-        chat_id,
-        conversa.formatar_lista("👥 Grupos ativos:", portas.grupos.listar()),
-        portas,
-      )
     SnapshotHistorico(chat_id) ->
       conversa.resumir_historico(chat_id, cfg, portas)
     AlterarModelo(chat_id, provedor, modelo) ->

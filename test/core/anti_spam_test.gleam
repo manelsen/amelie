@@ -2,12 +2,11 @@
 // Testes unitários puros para a lógica de rate limiting e anti-spam.
 
 import core/anti_spam.{
-  AvisoLimite, Descartado, Permitido, RegistroChat, Silenciado, avaliar,
-  contar_silenciados, desbloquear, extrair_telefone, formatar_identificador,
+  AvisoLimite, Descartado, Permitido, Silenciado, avaliar, contar_silenciados,
+  desbloquear, extrair_telefone, formatar_identificador,
   formatar_numero_telefone, limpar_inativos, novo_estado, peso_mensagem,
 }
 import dominio/mensagem.{Audio, Comando, Imagem, MidiaIndisponivel, Texto, Video}
-import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
 import gleeunit/should
@@ -505,8 +504,7 @@ pub fn album_de_fotos_nao_escala_strike_test() {
     _ -> panic as "esperava a 11ª e a 12ª fotos adiadas"
   }
   // Nada de strike: o usuário não fez nada de errado.
-  let assert Ok(reg) = dict.get(estado, id)
-  reg.strikes |> should.equal(0)
+  anti_spam.strikes_de(estado, id) |> should.equal(0)
 }
 
 pub fn midia_alem_da_divida_maxima_volta_ao_strike_test() {
@@ -527,49 +525,71 @@ pub fn midia_alem_da_divida_maxima_volta_ao_strike_test() {
     AvisoLimite(_, 1) -> Nil
     _ -> panic as "esperava aviso de strike 1 na 31ª foto"
   }
-  let assert Ok(reg) = dict.get(estado, id)
-  reg.strikes |> should.equal(1)
+  anti_spam.strikes_de(estado, id) |> should.equal(1)
 }
 
 pub fn texto_alem_do_balde_nao_e_adiado_test() {
   // Só mídia fica adiada; texto que passa do balde segue para o strike.
   let id = fixtures.id("texto@c.us")
-  let estado = dict.from_list([#(id, registro_em_pausa(0, 0))])
-  case anti_spam.avaliar_carga(estado, id, id, None, 1.0, True, 1000).1 {
+  let t0 = 1_000_000
+  // Esgota as 10 vagas do balde com mídias (não acionam flood de texto).
+  let #(estado, _) =
+    list.fold(de_1_a(10), #(novo_estado(), Permitido), fn(acc, _) {
+      anti_spam.avaliar_carga(acc.0, id, id, None, 1.0, False, t0)
+    })
+  case anti_spam.avaliar_carga(estado, id, id, None, 1.0, True, t0 + 1).1 {
     AvisoLimite(_, 1) -> Nil
     _ -> panic as "esperava aviso de strike 1 para texto"
   }
 }
 
+fn provocar_strike1(
+  estado: anti_spam.EstadoAntiSpam,
+  id,
+  t0: Int,
+) -> anti_spam.EstadoAntiSpam {
+  // 31 fotos no mesmo instante consomem balde + dívida máxima -> Strike 1.
+  let #(e, _) =
+    list.fold(de_1_a(31), #(estado, Permitido), fn(acc, _) {
+      anti_spam.avaliar_carga(acc.0, id, id, None, 1.0, False, t0)
+    })
+  e
+}
+
 pub fn reincidente_no_strike2_vai_para_quarentena_de_30_min_test() {
   let id = fixtures.id("reincidente@c.us")
   let t0 = 10_000_000
-  // Já cumpriu a pausa de 5 min do strike 2 e voltou sem esperar o perdão.
-  let estado =
-    dict.from_list([
-      #(
-        id,
-        RegistroChat(
-          tokens: 0.0,
-          ultimo_ts_ms: t0 - 1000,
-          strikes: 2,
-          quarentena_ate_ms: t0 - 1000,
-          recentes_ts: [],
-          dia: t0 / anti_spam.dia_ms,
-          mensagens_no_dia: 10,
-        ),
-      ),
-    ])
+  // Strike 1 (cooldown 30 s).
+  let e1 = provocar_strike1(novo_estado(), id, t0)
+  // Strike 2 por reincidência após a carência, dentro do cooldown do strike 1.
+  let t_s2 = t0 + anti_spam.carencia_reincidencia_ms + 100
+  let #(e2, d2) = avaliar(e1, id, id, None, 1.0, t_s2)
+  case d2 {
+    AvisoLimite(_, 2) -> Nil
+    _ -> panic as "esperava strike 2"
+  }
+  // Cumpre os 5 min de pausa do strike 2, mas volta sem esperar o perdão (10 min).
+  let t_volta =
+    t_s2
+    + anti_spam.cooldown_strike2_ms
+    + {
+      anti_spam.perdao_strikes_inatividade_ms - anti_spam.cooldown_strike2_ms
+    }
+    / 2
+  // O balde recarregou durante os 5 min (limite 10); estoura o balde em 1 rajada de fotos
+  // para acionar reincidência no strike 2 -> strike 3 (30 min de quarentena).
+  let #(e3, d3) =
+    list.fold(de_1_a(31), #(e2, Permitido), fn(acc, _) {
+      anti_spam.avaliar_carga(acc.0, id, id, None, 1.0, False, t_volta)
+    })
 
-  let #(e1, d1) = avaliar(estado, id, id, None, 1.0, t0)
-
-  case d1 {
+  case d3 {
     Silenciado(Some(_)) -> Nil
     _ -> panic as "esperava quarentena com alerta ao admin"
   }
-  let assert Ok(reg) = dict.get(e1, id)
-  reg.strikes |> should.equal(3)
-  reg.quarentena_ate_ms |> should.equal(t0 + anti_spam.quarentena_strike3_ms)
+  anti_spam.strikes_de(e3, id) |> should.equal(3)
+  anti_spam.quarentena_ate_ms(e3, id)
+  |> should.equal(t_volta + anti_spam.quarentena_strike3_ms)
 }
 
 pub fn flood_de_texto_continua_detectado_e_midia_nao_conta_test() {
@@ -599,8 +619,7 @@ pub fn insistir_na_quarentena_nao_esvazia_o_balde_na_saida_test() {
   let id = fixtures.id("insistente@c.us")
   let t0 = 1_000_000
   let #(estado, _) = rajada_de_texto(novo_estado(), id, t0)
-  let assert Ok(reg) = dict.get(estado, id)
-  let fim = reg.quarentena_ate_ms
+  let fim = anti_spam.quarentena_ate_ms(estado, id)
 
   // Uma mensagem por minuto durante toda a quarentena: todas descartadas.
   let #(estado, _) =
@@ -620,26 +639,15 @@ fn de_1_a(n: Int) -> List(Int) {
   list.index_map(list.repeat(Nil, n), fn(_, i) { i + 1 })
 }
 
-fn registro_em_pausa(strikes: Int, ate_ms: Int) -> anti_spam.RegistroChat {
-  RegistroChat(
-    tokens: 0.0,
-    ultimo_ts_ms: 0,
-    strikes: strikes,
-    quarentena_ate_ms: ate_ms,
-    recentes_ts: [],
-    dia: 0,
-    mensagens_no_dia: 0,
-  )
-}
-
 pub fn em_quarentena_consulta_sem_mudar_estado_test() {
   let id = fixtures.id("pausado@c.us")
   let t0 = 10_000_000
-  let estado = dict.from_list([#(id, registro_em_pausa(1, t0 + 5000))])
+  let #(estado, _) = rajada_de_texto(novo_estado(), id, t0)
+  let fim = anti_spam.quarentena_ate_ms(estado, id)
 
-  anti_spam.em_quarentena(estado, id, False, t0) |> should.be_true
+  anti_spam.em_quarentena(estado, id, False, t0 + 1000) |> should.be_true
   // Passada a pausa, ou chat desconhecido: livre.
-  anti_spam.em_quarentena(estado, id, False, t0 + 5000) |> should.be_false
+  anti_spam.em_quarentena(estado, id, False, fim) |> should.be_false
   anti_spam.em_quarentena(estado, fixtures.id("novo@c.us"), False, t0)
   |> should.be_false
 }
@@ -649,40 +657,49 @@ pub fn em_quarentena_atrasada_so_conta_strike_3_test() {
   let t0 = 10_000_000
   let pausa = fixtures.id("pausa@c.us")
   let jaula = fixtures.id("jaula@c.us")
-  let estado =
-    dict.from_list([
-      #(pausa, registro_em_pausa(2, t0 + 5000)),
-      #(jaula, registro_em_pausa(3, t0 + 5000)),
-    ])
+  // Strike 1 em `pausa`.
+  let e1 = provocar_strike1(novo_estado(), pausa, t0)
+  // Strike 3 em `jaula` por flood volumétrico rápido.
+  let #(e2, _) = rajada_de_texto(e1, jaula, t0)
 
-  anti_spam.em_quarentena(estado, pausa, True, t0) |> should.be_false
-  anti_spam.em_quarentena(estado, jaula, True, t0) |> should.be_true
+  anti_spam.em_quarentena(e2, pausa, True, t0 + 1000) |> should.be_false
+  anti_spam.em_quarentena(e2, jaula, True, t0 + 1000) |> should.be_true
 }
 
 pub fn teto_diario_vale_antes_do_strike_com_balde_esgotado_test() {
   // Perto do teto e com a dívida de mídia no limite: a próxima mídia não
   // cabe nem adiada, mas passar do teto não é motivo de strike.
   let id = fixtures.id("no_teto@c.us")
-  let t0 = 1_000_000
-  let reg =
-    anti_spam.RegistroChat(
-      tokens: 0.0 -. anti_spam.divida_maxima_tokens,
-      ultimo_ts_ms: t0,
-      strikes: 0,
-      quarentena_ate_ms: 0,
-      recentes_ts: [],
-      dia: t0 / anti_spam.dia_ms,
-      mensagens_no_dia: anti_spam.limite_diario_mensagens,
-    )
-  let estado = dict.from_list([#(id, reg)])
+  let inicio_dia = anti_spam.dia_ms
+  let folga = anti_spam.limite_diario_mensagens - 30
+  // 270 fotos espaçadas de 6s mantêm o balde cheio ao fim, dentro do mesmo dia UTC.
+  let #(e_parcial, _) =
+    list.fold(de_1_a(folga), #(novo_estado(), Permitido), fn(acc, i) {
+      anti_spam.avaliar_carga(
+        acc.0,
+        id,
+        id,
+        None,
+        1.0,
+        False,
+        inicio_dia + i * 6000,
+      )
+    })
+  // Mais 30 fotos no mesmo instante consomem as 10 fichas + 20 de dívida máxima (= 300 msgs no dia).
+  let t_cheio = inicio_dia + { folga + 1 } * 6000
+  let #(estado, _) =
+    list.fold(de_1_a(30), #(e_parcial, Permitido), fn(acc, _) {
+      anti_spam.avaliar_carga(acc.0, id, id, None, 1.0, False, t_cheio)
+    })
 
-  let #(e1, d1) = anti_spam.avaliar_carga(estado, id, id, None, 1.0, False, t0)
+  let #(e1, d1) =
+    anti_spam.avaliar_carga(estado, id, id, None, 1.0, False, t_cheio)
   d1 |> should.equal(AvisoLimite(anti_spam.aviso_limite_diario, 1))
-  let #(e2, d2) = anti_spam.avaliar_carga(e1, id, id, None, 1.0, False, t0)
+  let #(e2, d2) = anti_spam.avaliar_carga(e1, id, id, None, 1.0, False, t_cheio)
   d2 |> should.equal(Descartado)
 
-  let assert Ok(final) = dict.get(e2, id)
-  final.strikes |> should.equal(0)
+  anti_spam.strikes_de(e2, id) |> should.equal(0)
   // O descarte não mexe na dívida.
-  final.tokens |> should.equal(0.0 -. anti_spam.divida_maxima_tokens)
+  anti_spam.tokens_de(e2, id)
+  |> should.equal(0.0 -. anti_spam.divida_maxima_tokens)
 }

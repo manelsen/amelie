@@ -22,13 +22,13 @@ import shell/sistema
 pub type FilaOffline =
   process.Subject(Mensagem)
 
-pub type Mensagem {
+pub opaque type Mensagem {
   ProcessarPendentes
   Tick(marca: Reference)
-  Parar
+  Sincronizar(resposta: process.Subject(Nil))
 }
 
-pub type Estado {
+type Estado {
   Estado(
     transacoes: TransacaoPorta,
     mensageiro: MensageiroPorta,
@@ -182,11 +182,23 @@ fn tratar(state: Estado, msg: Mensagem) -> actor.Next(Estado, Mensagem) {
 
     Tick(_) -> actor.continue(state)
 
-    Parar -> {
-      logging.log(logging.Info, "FilaOffline: parando")
-      actor.stop()
+    Sincronizar(resposta) -> {
+      process.send(resposta, Nil)
+      actor.continue(state)
     }
   }
+}
+
+/// Solicita o processamento assíncrono das transações pendentes.
+pub fn disparar(fila: FilaOffline) -> Nil {
+  process.send(fila, ProcessarPendentes)
+}
+
+/// Barreira síncrona: garante que todas as mensagens anteriores enviadas ao
+/// ator já foram completamente processadas.
+pub fn sincronizar(fila: FilaOffline) -> Nil {
+  let _ = ator_vivo.chamar(fila, 2000, Sincronizar)
+  Nil
 }
 
 fn processar_pendentes(state: Estado) -> actor.Next(Estado, Mensagem) {
@@ -367,29 +379,4 @@ fn reenviar_transacao(state: Estado, tx: t.Transacao) -> Bool {
       }
     }
   }
-}
-
-/// Dispara o laço que pede à fila, a cada `intervalo_ms`, que reprocesse as
-/// pendentes. O laço não fica ligado a quem chama: se a fila (ator nomeado)
-/// estiver reiniciando, o envio só é pulado e o laço tenta de novo no próximo
-/// intervalo, em vez de dar panic e derrubar o processo principal pelo link.
-/// Devolve o pid do laço (útil para encerrá-lo em testes).
-pub fn agendar_processamento(
-  fila: FilaOffline,
-  intervalo_ms: Int,
-) -> process.Pid {
-  process.spawn_unlinked(fn() { loop_processamento(fila, intervalo_ms) })
-}
-
-fn loop_processamento(fila: FilaOffline, intervalo_ms: Int) -> Nil {
-  case ator_vivo.enviar(fila, ProcessarPendentes) {
-    True -> Nil
-    False ->
-      logging.log(
-        logging.Warning,
-        "FilaOffline: ator indisponível; nova tentativa no próximo intervalo",
-      )
-  }
-  process.sleep(intervalo_ms)
-  loop_processamento(fila, intervalo_ms)
 }

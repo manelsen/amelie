@@ -5,9 +5,8 @@
 // das cópias divergia (OU em vez de E).
 
 import dominio/acao.{
-  type Acao, AlterarModelo, AtivarPrompt, ConsultarMetricas, ConsultarSpammers,
-  ConsultarStatus, DesbloquearChat, ExcluirPrompt, ListarGrupos, ListarPrompts,
-  ListarUsuarios, ResetarWhatsApp, SalvarPrompt, SolicitarPareamento,
+  type Acao, AlterarModelo, ConsultarSpammers, ConsultarStatus, DesbloquearChat,
+  ResetarWhatsApp, SolicitarPareamento,
 }
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Mensagem}
@@ -29,14 +28,7 @@ pub fn exige_admin(acao: Acao) -> Bool {
     | ConsultarStatus(..)
     | ResetarWhatsApp(..)
     | DesbloquearChat(..)
-    | ConsultarSpammers(..)
-    | ConsultarMetricas(..)
-    | ListarUsuarios(..)
-    | ListarGrupos(..)
-    | SalvarPrompt(..)
-    | ExcluirPrompt(..)
-    | AtivarPrompt(..)
-    | ListarPrompts(..) -> True
+    | ConsultarSpammers(..) -> True
     _ -> False
   }
 }

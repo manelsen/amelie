@@ -17,7 +17,7 @@ import shell/sistema
 pub type Metricas =
   Subject(MensagemMetrica)
 
-pub type MensagemMetrica {
+pub opaque type MensagemMetrica {
   Incrementar(tipo: TipoContador)
   Consultar(resposta: Subject(Estado))
   ConsultarResumo(resposta: Subject(Resumo))

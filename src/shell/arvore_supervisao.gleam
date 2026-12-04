@@ -58,18 +58,6 @@ pub fn iniciar(
   )
 }
 
-pub fn iniciar_com_intervalo_manutencao(
-  transacoes: TransacaoPorta,
-  mensageiro: MensageiroPorta,
-  ponte: PontePorta,
-  intervalo_manutencao_ms: Int,
-) -> Result(
-  #(static_supervisor.Supervisor, ProcessosSupervisionados),
-  actor.StartError,
-) {
-  iniciar_completo(transacoes, mensageiro, ponte, intervalo_manutencao_ms, None)
-}
-
 pub fn iniciar_completo(
   transacoes: TransacaoPorta,
   mensageiro: MensageiroPorta,
