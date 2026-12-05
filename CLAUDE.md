@@ -136,7 +136,7 @@ A Amélie só atende conversas privadas, nos dois canais. No WhatsApp, a ponte d
 ### Adapters
 
 - `adaptadores/whatsmeow_http` → implements `MensageiroPorta` (`criar`) and `PontePorta` (`criar_ponte`) for WhatsApp (calls Go bridge, parses structured `APIError` and network errors).
-- `adaptadores/telegram_http` → implements `MensageiroPorta` (`criar`) and `TelegramPorta` (`criar_api`) for Telegram (sends text, chat actions, reactions, downloads media; uses `core/telegram_html`).
+- `adaptadores/telegram_http` → implements `MensageiroPorta` (`criar`) and `TelegramPorta` (`criar_api`) for Telegram (sends text as Rich Messages via `sendRichMessage` with the raw Markdown, falling back to HTML via `core/telegram_html` and then plain text when Telegram refuses the request with 400/404; chat actions, reactions, media downloads).
 - `adaptadores/whatsmeow_webhook` → inbound: decodes the bridge's JSON (`decodificar_webhook`, `decodificar_evento`) and validates media paths in the spool. Counterpart of `telegram_webhook`.
 - `adaptadores/roteador_mensageiro` → routes calls to `whatsmeow_http` or `telegram_http` by `id_chat.canal`.
 - `adaptadores/cliente_http` → shared `gleam/httpc` client and structured HTTP/network error classifier (`ErroComunicacao` / `ErroIA` / `ErroTimeout`).

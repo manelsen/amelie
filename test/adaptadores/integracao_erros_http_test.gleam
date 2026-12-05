@@ -96,7 +96,9 @@ pub fn telegram_403_400_e_429_integracao_com_fila_offline_sqlite_test() {
     iniciar_servidor_sequencial(
       [
         #(403, "{\"ok\":false,\"description\":\"Forbidden: bot was blocked\"}"),
-        // 400 em HTML faz fallback sem formatação; se continuar 400, descarta.
+        // 400 na rich message cai no HTML, que cai no texto puro; se
+        // continuar 400, descarta.
+        #(400, "{\"ok\":false,\"description\":\"Bad Request: chat not found\"}"),
         #(400, "{\"ok\":false,\"description\":\"Bad Request: chat not found\"}"),
         #(400, "{\"ok\":false,\"description\":\"Bad Request: chat not found\"}"),
         #(429, "{\"ok\":false,\"description\":\"Too Many Requests\"}"),
@@ -138,7 +140,7 @@ pub fn telegram_403_400_e_429_integracao_com_fila_offline_sqlite_test() {
   fila_offline.disparar(fila)
 
   esperar_status(conn, tg_429, Entregue, 100)
-  contar_chamadas(chamadas, 0) |> should.equal(5)
+  contar_chamadas(chamadas, 0) |> should.equal(6)
 }
 
 type MsgBridge {
