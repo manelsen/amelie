@@ -67,11 +67,7 @@ fn gerar_texto(
   historico: List(Turno),
   modelo: String,
 ) -> Result(String, Erro) {
-  let contents = historico_para_contents(historico, prompt)
-  let body =
-    json.object([#("contents", json.preprocessed_array(contents))])
-    |> json.to_string
-
+  let body = corpo_texto(historico, prompt)
   use resp_body <- result.try(post_gemini(
     api_key,
     prefixo_permitido,
@@ -79,6 +75,16 @@ fn gerar_texto(
     body,
   ))
   extrair_texto_resposta(resp_body)
+}
+
+/// Corpo da conversa de texto: histórico em turnos e a mensagem atual.
+pub fn corpo_texto(historico: List(Turno), prompt: String) -> CorpoGemini {
+  montar_corpo([
+    #(
+      "contents",
+      json.preprocessed_array(historico_para_contents(historico, prompt)),
+    ),
+  ])
 }
 
 fn historico_para_contents(
@@ -117,6 +123,22 @@ fn processar_inline(
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
+  let body = corpo_inline(dados, mime, prompt)
+  use resp_body <- result.try(post_gemini(
+    api_key,
+    prefixo_permitido,
+    modelo,
+    body,
+  ))
+  extrair_texto_resposta(resp_body)
+}
+
+/// Corpo de uma mídia enviada inline (imagem, sticker, documento).
+pub fn corpo_inline(
+  dados: BitArray,
+  mime: String,
+  prompt: String,
+) -> CorpoGemini {
   // Gemini não aceita parâmetros de codec no MIME type (ex: "audio/ogg; codecs=opus").
   let mime = normalizar_mime(mime)
   let b64 = bit_array.base64_encode(dados, True)
@@ -133,20 +155,9 @@ fn processar_inline(
         ),
       ]),
     ])
-
-  let body =
-    json.object([
-      #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
-    ])
-    |> json.to_string
-
-  use resp_body <- result.try(post_gemini(
-    api_key,
-    prefixo_permitido,
-    modelo,
-    body,
-  ))
-  extrair_texto_resposta(resp_body)
+  montar_corpo([
+    #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
+  ])
 }
 
 fn processar_audio(
@@ -201,20 +212,7 @@ fn processar_video(
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
-  let parts =
-    json.preprocessed_array([
-      json.object([#("text", json.string(prompt))]),
-      json.object([
-        #("file_data", json.object([#("file_uri", json.string(uri))])),
-      ]),
-    ])
-
-  let body =
-    json.object([
-      #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
-    ])
-    |> json.to_string
-
+  let body = corpo_video(uri, prompt)
   use resp_body <- result.try(post_gemini(
     api_key,
     prefixo_permitido,
@@ -222,6 +220,104 @@ fn processar_video(
     body,
   ))
   extrair_texto_resposta(resp_body)
+}
+
+/// Corpo de um vídeo já enviado à File API, com o prompt junto.
+pub fn corpo_video(uri: String, prompt: String) -> CorpoGemini {
+  let parts =
+    json.preprocessed_array([
+      json.object([#("text", json.string(prompt))]),
+      json.object([
+        #("file_data", json.object([#("file_uri", json.string(uri))])),
+      ]),
+    ])
+  montar_corpo([
+    #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
+  ])
+}
+
+/// Corpo de um arquivo da File API (áudio) com o prompt como
+/// `system_instruction`.
+pub fn corpo_arquivo_com_system(
+  uri: String,
+  mime: String,
+  prompt: String,
+) -> CorpoGemini {
+  montar_corpo([
+    #(
+      "system_instruction",
+      json.object([
+        #(
+          "parts",
+          json.preprocessed_array([
+            json.object([#("text", json.string(prompt))]),
+          ]),
+        ),
+      ]),
+    ),
+    #(
+      "contents",
+      json.preprocessed_array([
+        json.object([
+          #(
+            "parts",
+            json.preprocessed_array([
+              json.object([
+                #(
+                  "file_data",
+                  json.object([
+                    #("mime_type", json.string(mime)),
+                    #("file_uri", json.string(uri)),
+                  ]),
+                ),
+              ]),
+            ]),
+          ),
+        ]),
+      ]),
+    ),
+  ])
+}
+
+/// Categorias filtradas em toda chamada, todas no limite mais rígido. Os
+/// modelos atuais vêm com o filtro desligado (`OFF`); a Amélie não pode
+/// descrever nudez nem conteúdo sexual, então o filtro vai sempre ligado.
+pub const categorias_seguranca = [
+  "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+  "HARM_CATEGORY_HARASSMENT",
+  "HARM_CATEGORY_HATE_SPEECH",
+  "HARM_CATEGORY_DANGEROUS_CONTENT",
+]
+
+/// Bloqueia a partir de probabilidade baixa: só passa o que é desprezível.
+pub const limite_seguranca = "BLOCK_LOW_AND_ABOVE"
+
+fn configuracoes_seguranca() -> json.Json {
+  json.array(categorias_seguranca, fn(categoria) {
+    json.object([
+      #("category", json.string(categoria)),
+      #("threshold", json.string(limite_seguranca)),
+    ])
+  })
+}
+
+/// Corpo de uma chamada `generateContent`. Opaco: só `montar_corpo` o
+/// constrói, e `post_gemini` só aceita este tipo, então nenhuma requisição
+/// sai sem `safetySettings`.
+pub opaque type CorpoGemini {
+  CorpoGemini(json: String)
+}
+
+pub fn corpo_para_texto(corpo: CorpoGemini) -> String {
+  corpo.json
+}
+
+fn montar_corpo(campos: List(#(String, json.Json))) -> CorpoGemini {
+  json.object(
+    list.append(campos, [#("safetySettings", configuracoes_seguranca())]),
+  )
+  |> json.to_string
+  |> CorpoGemini
 }
 
 // Envia prompt como system_instruction (prioridade alta no Gemini) em vez de contents.
@@ -233,42 +329,7 @@ fn processar_arquivo_com_system(
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
-  let body =
-    json.object([
-      #(
-        "system_instruction",
-        json.object([
-          #(
-            "parts",
-            json.preprocessed_array([
-              json.object([#("text", json.string(prompt))]),
-            ]),
-          ),
-        ]),
-      ),
-      #(
-        "contents",
-        json.preprocessed_array([
-          json.object([
-            #(
-              "parts",
-              json.preprocessed_array([
-                json.object([
-                  #(
-                    "file_data",
-                    json.object([
-                      #("mime_type", json.string(mime)),
-                      #("file_uri", json.string(uri)),
-                    ]),
-                  ),
-                ]),
-              ]),
-            ),
-          ]),
-        ]),
-      ),
-    ])
-    |> json.to_string
+  let body = corpo_arquivo_com_system(uri, mime, prompt)
 
   use resp_body <- result.try(post_gemini(
     api_key,
@@ -512,7 +573,7 @@ fn post_gemini(
   api_key: String,
   prefixo_permitido: String,
   modelo: String,
-  body: String,
+  corpo: CorpoGemini,
 ) -> Result(String, Erro) {
   let url =
     prefixo_permitido <> "v1beta/models/" <> modelo <> ":generateContent"
@@ -525,7 +586,7 @@ fn post_gemini(
     cliente_http.post_json(
       url,
       [#("x-goog-api-key", api_key)],
-      body,
+      corpo_para_texto(corpo),
       cliente_http.timeout_ia_ms,
     )
     |> result.map_error(fn(e) {

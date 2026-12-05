@@ -1,6 +1,10 @@
 import adaptadores/gemini_http
 import dominio/erro
+import dominio/mensagem
+import gleam/dynamic/decode
 import gleam/erlang/process
+import gleam/json
+import gleam/list
 import gleeunit/should
 import shell/ia_resiliente
 
@@ -94,4 +98,45 @@ pub fn aguardar_loop_aborta_imediato_em_failed_sem_abrir_disjuntor_test() {
   e |> should.equal(erro.ErroMidia("falha ao processar vídeo no provedor"))
   process.receive(esperas, 0) |> should.be_error
   ia_resiliente.e_falha_servico(e) |> should.be_false
+}
+
+// ---------------------------------------------------------------------------
+// Configurações de segurança: toda requisição ao Gemini leva o filtro mais
+// rígido, nas quatro categorias.
+// ---------------------------------------------------------------------------
+
+fn configuracoes_de_seguranca(corpo: String) -> List(#(String, String)) {
+  let item = {
+    use categoria <- decode.field("category", decode.string)
+    use limite <- decode.field("threshold", decode.string)
+    decode.success(#(categoria, limite))
+  }
+  let assert Ok(lista) =
+    json.parse(corpo, decode.at(["safetySettings"], decode.list(item)))
+  lista
+}
+
+const seguranca_esperada = [
+  #("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_LOW_AND_ABOVE"),
+  #("HARM_CATEGORY_HARASSMENT", "BLOCK_LOW_AND_ABOVE"),
+  #("HARM_CATEGORY_HATE_SPEECH", "BLOCK_LOW_AND_ABOVE"),
+  #("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_LOW_AND_ABOVE"),
+]
+
+pub fn todo_corpo_de_requisicao_leva_seguranca_maxima_test() {
+  let corpos = [
+    gemini_http.corpo_texto([mensagem.TurnoUsuario("oi")], "prompt"),
+    gemini_http.corpo_inline(<<1, 2, 3>>, "image/jpeg", "prompt"),
+    gemini_http.corpo_video("https://exemplo/arquivo", "prompt"),
+    gemini_http.corpo_arquivo_com_system(
+      "https://exemplo/arquivo",
+      "audio/ogg",
+      "prompt",
+    ),
+  ]
+  list.each(corpos, fn(corpo) {
+    gemini_http.corpo_para_texto(corpo)
+    |> configuracoes_de_seguranca
+    |> should.equal(seguranca_esperada)
+  })
 }
