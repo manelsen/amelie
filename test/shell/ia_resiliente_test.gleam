@@ -1,8 +1,10 @@
 // Testes de quais erros de IA contam para o disjuntor.
 
 import dominio/erro
+import gleam/erlang/process
 import gleeunit/should
 import helpers/portas_fake
+import portas/ia_porta
 import shell/cache_ia
 import shell/disjuntor.{Config, Fechado}
 import shell/ia_resiliente
@@ -79,4 +81,28 @@ pub fn classifica_falhas_de_upload_test() {
     "status inesperado ao ativar vídeo: 403",
   ))
   |> should.be_false
+}
+
+pub fn recusa_de_conteudo_nao_e_retentada_test() {
+  // Uma recusa encerra o pedido: nada de nova tentativa nem circuito aberto.
+  let chamadas = process.new_subject()
+  let recusa = erro.conteudo_recusado("finishReason=SAFETY")
+  let porta =
+    ia_porta.IAPorta(
+      ..portas_fake.ia_erro(recusa),
+      processar_imagem: fn(_, _, _, _) {
+        process.send(chamadas, Nil)
+        Error(recusa)
+      },
+    )
+  let assert Ok(cb) = disjuntor.iniciar()
+  let assert Ok(cache) = cache_ia.iniciar()
+  let ia = ia_resiliente.envolver_com_espera(porta, cb, cache, 1)
+
+  ia.processar_imagem(<<>>, "image/png", "p", "m")
+  |> should.equal(Error(recusa))
+
+  process.receive(chamadas, 100) |> should.equal(Ok(Nil))
+  process.receive(chamadas, 100) |> should.equal(Error(Nil))
+  disjuntor.obter_estado(cb) |> should.equal(Fechado(0))
 }

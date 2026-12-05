@@ -15,6 +15,7 @@ import gleam/http/request
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import logging
@@ -611,7 +612,20 @@ fn post_gemini(
 /// Junta o texto das partes do primeiro candidato. A resposta pode vir em
 /// várias partes; partes sem texto (assinatura de pensamento, por exemplo)
 /// e partes de pensamento ficam de fora em vez de derrubar a resposta.
+///
+/// Resposta bloqueada pelo filtro de conteúdo é recusa, mesmo que tenha
+/// chegado algum texto antes do corte: esse texto não vai ao usuário.
 pub fn extrair_texto_resposta(json_str: String) -> Result(String, Erro) {
+  case gemini_diagnostico.motivo_bloqueio(json_str) {
+    Some(motivo) -> {
+      logging.log(logging.Warning, "[Gemini] Conteúdo bloqueado: " <> motivo)
+      Error(erro.conteudo_recusado(motivo))
+    }
+    None -> extrair_texto(json_str)
+  }
+}
+
+fn extrair_texto(json_str: String) -> Result(String, Erro) {
   // {"candidates":[{"content":{"parts":[{"text":"..."}, ...]}}]}
   let parte = {
     use texto <- decode.optional_field("text", "", decode.string)

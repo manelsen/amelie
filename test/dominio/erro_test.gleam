@@ -105,3 +105,12 @@ pub fn ia_status_e_descricao_test() {
   erro.descricao(erro.ErroMidia("m")) |> should.equal("Mídia: m")
   erro.descricao(erro.upload_servico("u")) |> should.equal("Upload: u")
 }
+
+pub fn conteudo_recusado_nao_e_retentado_nem_conta_para_disjuntor_test() {
+  let e = erro.conteudo_recusado("finishReason=SAFETY")
+  erro.ia_permite_retentativa(e) |> should.be_false
+  erro.conta_para_disjuntor(e) |> should.be_false
+  erro.e_conteudo_recusado(e) |> should.be_true
+  erro.e_conteudo_recusado(erro.ia_invalida("x")) |> should.be_false
+  erro.descricao(e) |> should.equal("Conteúdo recusado: finishReason=SAFETY")
+}

@@ -24,6 +24,11 @@ pub type Erro {
 
   // IA
   ErroIA(causa: CausaIA, descricao: String)
+  /// O provedor bloqueou o conteúdo, ou o modelo respondeu com a frase de
+  /// recusa. Não é falha: não se retenta, não se troca de modelo nem de
+  /// provedor, e o usuário recebe só a mensagem fixa de recusa. `motivo`
+  /// leva só o motivo (ex.: `finishReason=SAFETY`), nunca o conteúdo.
+  ErroConteudoRecusado(motivo: String)
 
   // Banco
   ErroBancoDados(descricao: String)
@@ -60,6 +65,17 @@ pub fn ia_servico(descricao: String) -> Erro {
 
 pub fn ia_invalida(descricao: String) -> Erro {
   ErroIA(IARequisicaoInvalida, descricao)
+}
+
+pub fn conteudo_recusado(motivo: String) -> Erro {
+  ErroConteudoRecusado(motivo)
+}
+
+pub fn e_conteudo_recusado(erro: Erro) -> Bool {
+  case erro {
+    ErroConteudoRecusado(_) -> True
+    _ -> False
+  }
 }
 
 pub fn ia_status(provedor: String, status: Int) -> Erro {
@@ -131,6 +147,7 @@ pub fn descricao(erro: Erro) -> String {
     ErroComunicacao(_, d) -> "Comunicação: " <> d
     ErroTimeout(op) -> "Timeout em: " <> op
     ErroIA(_, d) -> "IA: " <> d
+    ErroConteudoRecusado(m) -> "Conteúdo recusado: " <> m
     ErroBancoDados(d) -> "Banco: " <> d
     ErroValidacao(campo, motivo) -> "Validação [" <> campo <> "]: " <> motivo
     ErroComandoDesconhecido(nome) -> "Comando desconhecido: ." <> nome

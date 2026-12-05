@@ -27,9 +27,32 @@ pub fn parte_de_pensamento_fica_de_fora_test() {
 }
 
 pub fn resposta_sem_texto_e_erro_test() {
+  "{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"}]}"
+  |> gemini_http.extrair_texto_resposta
+  |> should.equal(
+    Error(erro.ia_invalida("formato de resposta Gemini inesperado")),
+  )
+}
+
+pub fn bloqueio_por_seguranca_e_recusa_test() {
   "{\"candidates\":[{\"finishReason\":\"SAFETY\"}]}"
   |> gemini_http.extrair_texto_resposta
-  |> should.be_error
+  |> should.equal(Error(erro.conteudo_recusado("finishReason=SAFETY")))
+}
+
+pub fn bloqueio_com_texto_parcial_continua_recusa_test() {
+  // Texto que chegou antes do corte não vai ao usuário.
+  "{\"candidates\":[{\"finishReason\":\"PROHIBITED_CONTENT\",\"content\":{\"parts\":[{\"text\":\"A imagem mostra\"}]}}]}"
+  |> gemini_http.extrair_texto_resposta
+  |> should.equal(
+    Error(erro.conteudo_recusado("finishReason=PROHIBITED_CONTENT")),
+  )
+}
+
+pub fn prompt_bloqueado_e_recusa_test() {
+  "{\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}"
+  |> gemini_http.extrair_texto_resposta
+  |> should.equal(Error(erro.conteudo_recusado("blockReason=SAFETY")))
 }
 
 pub fn delecao_com_status_2xx_e_sucesso_test() {

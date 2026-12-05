@@ -1,4 +1,5 @@
 import core/anti_spam as core_anti_spam
+import core/recusa_conteudo
 import dominio/erro
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{Mensagem}
@@ -413,6 +414,67 @@ pub fn falha_no_video_encerra_contexto_e_responde_sem_ele_test() {
   process.receive(ref, 1000)
   |> should.equal(Ok(#(fixtures.chat_id(), "resposta sem vídeo")))
   // O contexto quebrado foi removido: a próxima mensagem não falha de novo.
+  receber_ate(eventos, portas_fake.VideoRemovido(fixtures.chat_id()))
+  |> should.be_true
+}
+
+pub fn conversa_recusada_recebe_so_a_mensagem_de_recusa_test() {
+  let ref = process.new_subject()
+  let portas =
+    base.Portas(
+      ..portas_capturando(ref),
+      despachante_ia: portas_fake.despachante_ia_erro(erro.conteudo_recusado(
+        "blockReason=SAFETY",
+      )),
+      historico: portas_fake.historico_com_midia(),
+    )
+
+  tratador_mensagem.tratar(fixtures.mensagem_texto("descreva"), portas)
+  |> should.be_error
+
+  process.receive(ref, 1000)
+  |> should.equal(Ok(#(fixtures.chat_id(), recusa_conteudo.mensagem_usuario)))
+  process.receive(ref, 200) |> should.equal(Error(Nil))
+}
+
+pub fn followup_de_video_recusado_nao_cai_para_conversa_sem_video_test() {
+  // A recusa encerra o pedido: a pergunta não segue para a conversa sem o
+  // vídeo, e o contexto do vídeo é encerrado.
+  let ref = process.new_subject()
+  let eventos = process.new_subject()
+  let textos = process.new_subject()
+  let ctx =
+    VideoContexto(
+      chat_id: fixtures.chat_id(),
+      uri: "https://files.google.com/v",
+      perguntas_restantes: 2,
+      criado_em: now_ms() / 1000,
+    )
+  let ia =
+    ia_porta.IAPorta(
+      ..portas_fake.ia_ok("não deveria ser entregue"),
+      gerar_texto: fn(_, _, _) {
+        process.send(textos, Nil)
+        Ok("não deveria ser entregue")
+      },
+      processar_video: fn(_, _, _) {
+        Error(erro.conteudo_recusado("finishReason=SAFETY"))
+      },
+    )
+  let portas =
+    portas_com_video(
+      ref,
+      despachante_ia.DespachanteIA(gemini: ia, openrouter: ia),
+      portas_fake.video_contexto_capturar(Some(ctx), eventos),
+    )
+
+  tratador_mensagem.tratar(fixtures.mensagem_texto("e o final?"), portas)
+  |> should.be_error
+
+  process.receive(ref, 1000)
+  |> should.equal(Ok(#(fixtures.chat_id(), recusa_conteudo.mensagem_usuario)))
+  process.receive(ref, 200) |> should.equal(Error(Nil))
+  process.receive(textos, 100) |> should.equal(Error(Nil))
   receber_ate(eventos, portas_fake.VideoRemovido(fixtures.chat_id()))
   |> should.be_true
 }
