@@ -26,6 +26,8 @@ Add Gleam tests in `test/**` using `*_test.gleam` files and public functions end
 
 Recent history uses Conventional Commits in Portuguese, such as `fix(whatsapp): renovar midia em erro DNS` and `refactor(dominio): IdChat opaco para chat_id e remetente`. Use `feat`, `fix`, `chore`, or similar types with a narrow scope. PRs should explain behavior changes, mention config or migration impacts, link related issues, and include test results. Include screenshots or logs only for user-visible runtime behavior.
 
+- **"shipa"** is the maintainer's one-word go for the whole delivery: branch from the up-to-date default branch, one atomic commit per story (with the failing test run in the message where TDD applies), run the full gates, push, and open a PR (with `Closes #<n>` when there is an issue). Never merge: the maintainer merges after review.
+
 ## Security & Configuration Tips
 
 Do not commit `.env`, `db/`, cookies, API keys, or generated media. Start from `.env.example`, define a random `BRIDGE_TOKEN` (>= 32 characters), keep temporary media isolated under `MEDIA_TEMP_DIR` (`/tmp/amelie-media`), keep provider settings in `config/providers.yaml`, and document any new required environment variable in both places when applicable.
