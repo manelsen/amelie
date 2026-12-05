@@ -15,7 +15,7 @@ import gleam/http/response
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import logging
@@ -246,7 +246,7 @@ fn enviar_mensagem_base(
   texto: String,
 ) -> Result(Nil, Erro) {
   use target_id <- result.try(destino(chat_id))
-  enviar_em_partes_base(base, bot_token, target_id, texto, [])
+  enviar_em_partes_base(base, bot_token, target_id, texto, None)
 }
 
 fn enviar_citando_base(
@@ -257,29 +257,80 @@ fn enviar_citando_base(
   texto: String,
 ) -> Result(Nil, Erro) {
   use target_id <- result.try(destino(chat_id))
-  let reply_id = int.parse(normalizar_id(quoted_id)) |> result.unwrap(0)
-  enviar_em_partes_base(base, bot_token, target_id, texto, [
-    #("reply_to_message_id", json.int(reply_id)),
-  ])
+  let citacao = int.parse(normalizar_id(quoted_id)) |> option.from_result
+  enviar_em_partes_base(base, bot_token, target_id, texto, citacao)
 }
 
-/// O Telegram recusa mensagens acima de 4096 caracteres. A resposta longa
-/// sai em partes; só a primeira cita a mensagem original.
+/// O Telegram recusa mensagens acima de 4096 caracteres no caminho HTML. A
+/// resposta longa sai em partes; só a primeira cita a mensagem original.
 fn enviar_em_partes_base(
   base: String,
   bot_token: String,
   target_id: String,
   texto: String,
-  extras_primeira: List(#(String, json.Json)),
+  citacao: Option(Int),
 ) -> Result(Nil, Erro) {
+  let extras_primeira = case citacao {
+    Some(id) -> [#("reply_to_message_id", json.int(id))]
+    None -> []
+  }
   texto_partes.dividir(texto, texto_partes.limite_telegram)
   |> enviar_partes(
     fn(parte, i) {
-      let campos = campos_parte(target_id, _, i, extras_primeira)
-      enviar_texto_base(base, bot_token, parte, campos)
+      let citacao_parte = case i {
+        0 -> citacao
+        _ -> None
+      }
+      enviar_texto_base(
+        base,
+        bot_token,
+        parte,
+        corpo_rich(target_id, parte, citacao_parte),
+        campos_parte(target_id, _, i, extras_primeira),
+      )
     },
     process.sleep,
   )
+}
+
+/// Corpo de `sendRichMessage` (Bot API 10.1): o Markdown do agente vai cru
+/// em `rich_message.markdown`, e o Telegram o renderiza (negrito, listas,
+/// títulos, tabelas, código). A citação vai em `reply_parameters`: o método
+/// não tem `reply_to_message_id`.
+pub fn corpo_rich(
+  target_id: String,
+  markdown: String,
+  citacao: Option(Int),
+) -> String {
+  let citacao = case citacao {
+    Some(id) -> [
+      #("reply_parameters", json.object([#("message_id", json.int(id))])),
+    ]
+    None -> []
+  }
+  json.object([
+    #("chat_id", json.string(target_id)),
+    #("rich_message", json.object([#("markdown", json.string(markdown))])),
+    ..citacao
+  ])
+  |> json.to_string
+}
+
+/// Se uma rich message que falhou deve ir de novo pelo caminho HTML: só
+/// quando o Telegram respondeu e recusou o próprio pedido (400, ou 404 de um
+/// servidor da Bot API anterior às rich messages). "message is not modified"
+/// não volta: a edição sem formatação apagaria a formatação. Timeout e erro
+/// de rede também não: o pedido pode ter chegado, e a mensagem sairia
+/// duplicada. 401, 403 e 429 seguem como erro para quem chamou.
+pub fn recorrer_ao_html(
+  resultado: Result(response.Response(String), Erro),
+) -> Bool {
+  case resultado {
+    Ok(resp) if resp.status == 400 ->
+      !string.contains(resp.body, "message is not modified")
+    Ok(resp) if resp.status == 404 -> True
+    _ -> False
+  }
 }
 
 /// Campos de `sendMessage` da parte `i`; só a primeira leva os extras
@@ -376,9 +427,39 @@ pub fn corpo_mensagem(
   |> json.to_string
 }
 
+/// Envia como rich message. Se o Telegram recusar o pedido
+/// (`recorrer_ao_html`), a parte vai pelo caminho HTML de antes.
+fn enviar_texto_base(
+  base: String,
+  bot_token: String,
+  parte: String,
+  corpo_rich: String,
+  campos: fn(String) -> List(#(String, json.Json)),
+) -> Result(Nil, Erro) {
+  let resultado =
+    enviar_post_base(
+      base,
+      bot_token,
+      "/sendRichMessage",
+      corpo_rich,
+      cliente_http.timeout_envio_ms,
+    )
+  case recorrer_ao_html(resultado), resultado {
+    _, Error(e) -> Error(e)
+    True, Ok(resp) -> {
+      logging.log(
+        logging.Info,
+        "Telegram recusou rich message; reenviando em HTML: " <> resp.body,
+      )
+      enviar_html_base(base, bot_token, parte, campos)
+    }
+    False, Ok(resp) -> checar_resposta("/sendRichMessage", resp)
+  }
+}
+
 /// Envia com formatação HTML. Se o Telegram recusar (400), reenvia o texto
 /// original sem `parse_mode`.
-fn enviar_texto_base(
+fn enviar_html_base(
   base: String,
   bot_token: String,
   parte: String,
