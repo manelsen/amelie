@@ -105,6 +105,15 @@ amelie.gleam — Entry point: wires adapters → ports, plus a thin Mist router 
 
 A Amélie só atende conversas privadas, nos dois canais. No WhatsApp, a ponte decide pelo servidor do JID do chat (`chat_policy.go`): privado é processado; grupo (`g.us`) é descartado e a Amélie sai do grupo, inclusive no evento `JoinedGroup`; qualquer outro (broadcast, status, canal) é só descartado. `IsGroup` não serve para isso, pois também é `true` para broadcast. No Telegram, `telegram_webhook` recusa grupos. O `core/processador` responde `NaoResponder` a qualquer mensagem com `em_grupo`, como segunda camada.
 
+### Recusa de conteúdo (nudez e conteúdo sexual)
+
+A Amélie não descreve nudez, nudez parcial (inclusive peito nu) nem conteúdo sexual. Há duas camadas:
+
+1. Filtro do provedor: todo corpo de requisição ao Gemini sai de `gemini_http.montar_corpo` (tipo opaco `CorpoGemini`) com `safetySettings` em `BLOCK_LOW_AND_ABOVE` nas quatro categorias. Um `finishReason` de bloqueio ou um `promptFeedback.blockReason` (`gemini_diagnostico.motivo_bloqueio`), ou `finish_reason: content_filter` no OpenRouter, vira `erro.ErroConteudoRecusado`.
+2. Regra do prompt: os prompts de imagem, vídeo, legenda, sticker, documento e follow-up de vídeo mandam responder só `recusa_conteudo.frase_recusa`. `shell/despachante_ia` passa toda resposta por `recusa_conteudo.verificar`, que a troca por `ErroConteudoRecusado`, com qualquer provedor.
+
+A recusa não é retentada, não conta para o disjuntor, não troca de modelo nem de provedor e não cai para a conversa sem o vídeo no follow-up. O usuário recebe só `recusa_conteudo.mensagem_usuario`; o log leva só o motivo. A transcrição de áudio não tem a regra do prompt (só o filtro do provedor).
+
 ### Key Types
 
 - `dominio/id_chat.IdChat` — opaque chat/user ID: `Telegram(Int)` or a WhatsApp JID. Build it with `telegram`, `whatsapp` (rejects text without `@` and anything starting with `tg:`) or `de_texto`; read it with `canal`, `numero_telegram`, `para_texto`. The text form (`tg:<n>` or the JID) exists only at the edges: SQLite, bridge/Bot API JSON, logs (`privacidade.mascarar`). Don't parse the `tg:` prefix anywhere else. The admin is `sistema.admin_chat_id() -> Option(IdChat)`.
