@@ -6,22 +6,27 @@ on:
   issue_comment:
     types: [created]
 
-# A new push supersedes the review still running for the previous one.
+# A new push supersedes the review still running for the previous one. Each
+# comment command gets its own group: GitHub keeps one pending run per group
+# and cancels the older one, so a shared group would drop queued commands.
 concurrency:
-  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}-${{ github.event.comment.id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pr_agent_job:
     # Skip events raised by bots (including PR-Agent itself). Comment commands
     # spend the Anthropic key, so only PR comments from the owner, members and
-    # collaborators run them (in this personal repo, collaborators can push).
+    # collaborators run them (in this personal repo, collaborators can push),
+    # and only comments that start with "/": ordinary discussion would
+    # otherwise take the queue.
     # Fork PRs get no secrets, so they are skipped rather than failing.
     if: >-
       ${{ github.event.sender.type != 'Bot' && (
         (github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository) || (
           github.event.issue.pull_request &&
+          startsWith(github.event.comment.body, '/') &&
           contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
         )
       ) }}
