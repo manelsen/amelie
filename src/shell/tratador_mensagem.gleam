@@ -144,7 +144,12 @@ fn processar_mensagem_com_anti_spam(
         msg.corpo,
       )
     Atrasada ->
-      anti_spam.verificar_atrasada(portas.anti_spam, msg.chat_id, msg.remetente)
+      anti_spam.verificar_atrasada(
+        portas.anti_spam,
+        msg.chat_id,
+        msg.remetente,
+        msg.corpo,
+      )
   }
   case decisao {
     core_anti_spam.Permitido -> processar_mensagem(msg, portas)

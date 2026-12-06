@@ -124,10 +124,12 @@ type RegistroChat {
     pontos_no_dia: Float,
     /// Se o aviso único de teto diário já foi enviado nesse dia.
     avisado_limite_diario: Bool,
-    /// Strikes de conduta (recusa de conteúdo) acumulados na janela de 24h.
-    strikes_conduta: Int,
-    /// Timestamp (ms) do último strike de conduta registrado.
-    ultimo_strike_conduta_ms: Int,
+    /// Timestamps (ms) das recusas de conteúdo dentro da janela de 24h.
+    recusas_ts: List(Int),
+    /// Deadline (ms) de pausa/blackhole por conduta (independente de `strikes`).
+    bloqueio_conduta_ate_ms: Int,
+    /// Se o bloqueio de conduta atual é blackhole silencioso (3+ recusas em 24h).
+    silenciado_conduta: Bool,
   )
 }
 
@@ -156,7 +158,7 @@ pub fn strikes_de(estado: EstadoAntiSpam, chat_id: IdChat) -> Int {
 /// Timestamp em ms até quando `chat_id` está em quarentena/pausa (0 se livre).
 pub fn quarentena_ate_ms(estado: EstadoAntiSpam, chat_id: IdChat) -> Int {
   case dict.get(estado.chats, chat_id) {
-    Ok(reg) -> reg.quarentena_ate_ms
+    Ok(reg) -> int.max(reg.quarentena_ate_ms, reg.bloqueio_conduta_ate_ms)
     Error(Nil) -> 0
   }
 }
@@ -248,8 +250,9 @@ fn obter_registro(
         dia: agora_ms / dia_ms,
         pontos_no_dia: 0.0,
         avisado_limite_diario: False,
-        strikes_conduta: 0,
-        ultimo_strike_conduta_ms: 0,
+        recusas_ts: [],
+        bloqueio_conduta_ate_ms: 0,
+        silenciado_conduta: False,
       )
   }
 }
@@ -298,30 +301,49 @@ pub fn avaliar_carga(
     Permitido,
   ))
   let reg = obter_registro(estado, chat_id, agora_ms)
-  case agora_ms < reg.quarentena_ate_ms {
-    True -> avaliar_em_quarentena(estado, chat_id, remetente, reg, agora_ms)
+  case agora_ms < reg.bloqueio_conduta_ate_ms {
+    True -> {
+      let decisao = case reg.silenciado_conduta {
+        True -> Silenciado(None)
+        False -> Descartado
+      }
+      #(salvar_registro(estado, chat_id, tocar(reg, agora_ms)), decisao)
+    }
     False ->
-      avaliar_livre(
-        estado,
-        chat_id,
-        remetente,
-        reg,
-        peso,
-        conta_flood,
-        agora_ms,
-      )
+      case agora_ms < reg.quarentena_ate_ms {
+        True -> avaliar_em_quarentena(estado, chat_id, remetente, reg, agora_ms)
+        False ->
+          avaliar_livre(
+            estado,
+            chat_id,
+            remetente,
+            reg,
+            peso,
+            conta_flood,
+            agora_ms,
+          )
+      }
   }
 }
 
-/// Avaliação de mensagem atrasada: enviada enquanto a Amélie estava fora do
-/// ar e entregue agora, em lote. O ritmo de chegada não é do usuário, então
-/// não passa pelo token bucket nem pela detecção de flood e não gera strike.
-/// Continuam valendo a quarentena de quem já está silenciado e o teto diário.
+/// Avaliação de mensagem atrasada com peso padrão `1.0`.
 pub fn avaliar_atrasada(
   estado: EstadoAntiSpam,
   chat_id: IdChat,
   remetente: IdChat,
   admin: Option(IdChat),
+  agora_ms: Int,
+) -> #(EstadoAntiSpam, DecisaoAntiSpam) {
+  avaliar_atrasada_com_peso(estado, chat_id, remetente, admin, 1.0, agora_ms)
+}
+
+/// Avaliação de mensagem atrasada respeitando o peso real da mídia na cota diária.
+pub fn avaliar_atrasada_com_peso(
+  estado: EstadoAntiSpam,
+  chat_id: IdChat,
+  remetente: IdChat,
+  admin: Option(IdChat),
+  peso: Float,
   agora_ms: Int,
 ) -> #(EstadoAntiSpam, DecisaoAntiSpam) {
   use <- bool.guard(isento_admin(admin, chat_id, remetente), #(
@@ -330,10 +352,10 @@ pub fn avaliar_atrasada(
   ))
   let dia_atual = agora_ms / dia_ms
   case dict.get(estado.chats, chat_id) {
-    Ok(reg) if agora_ms < reg.quarentena_ate_ms && reg.strikes >= 3 -> #(
-      estado,
-      Silenciado(None),
-    )
+    Ok(reg)
+      if { agora_ms < reg.quarentena_ate_ms && reg.strikes >= 3 }
+      || { agora_ms < reg.bloqueio_conduta_ate_ms && reg.silenciado_conduta }
+    -> #(estado, Silenciado(None))
     _ -> {
       let reg = obter_registro(estado, chat_id, agora_ms)
       let pontos = pontos_hoje(reg, dia_atual)
@@ -342,7 +364,7 @@ pub fn avaliar_atrasada(
         pontos <. limite_diario_pontos,
         avisado
       {
-        True, _ -> #(Permitido, pontos +. 1.0, False)
+        True, _ -> #(Permitido, pontos +. peso, False)
         False, False -> #(AvisoLimite(aviso_limite_diario, 1), pontos, True)
         // Acima do teto o usuário já foi avisado e não fez nada de errado:
         // descarte simples, sem virar incidente de quarentena.
@@ -489,8 +511,9 @@ fn avaliar_livre(
           dia: reg.dia,
           pontos_no_dia: reg.pontos_no_dia,
           avisado_limite_diario: reg.avisado_limite_diario,
-          strikes_conduta: reg.strikes_conduta,
-          ultimo_strike_conduta_ms: reg.ultimo_strike_conduta_ms,
+          recusas_ts: reg.recusas_ts,
+          bloqueio_conduta_ate_ms: reg.bloqueio_conduta_ate_ms,
+          silenciado_conduta: reg.silenciado_conduta,
         )
       #(salvar_registro(estado, chat_id, novo_reg), Silenciado(Some(alerta)))
     }
@@ -549,8 +572,9 @@ fn avaliar_livre(
               dia: dia_atual,
               pontos_no_dia: novos_pontos,
               avisado_limite_diario: novo_avisado,
-              strikes_conduta: reg.strikes_conduta,
-              ultimo_strike_conduta_ms: reg.ultimo_strike_conduta_ms,
+              recusas_ts: reg.recusas_ts,
+              bloqueio_conduta_ate_ms: reg.bloqueio_conduta_ate_ms,
+              silenciado_conduta: reg.silenciado_conduta,
             )
           #(salvar_registro(estado, chat_id, novo_reg), decisao)
         }
@@ -569,8 +593,9 @@ fn avaliar_livre(
               dia: reg.dia,
               pontos_no_dia: reg.pontos_no_dia,
               avisado_limite_diario: reg.avisado_limite_diario,
-              strikes_conduta: reg.strikes_conduta,
-              ultimo_strike_conduta_ms: reg.ultimo_strike_conduta_ms,
+              recusas_ts: reg.recusas_ts,
+              bloqueio_conduta_ate_ms: reg.bloqueio_conduta_ate_ms,
+              silenciado_conduta: reg.silenciado_conduta,
             )
           let #(novo_reg, decisao) = case novo_strike {
             1 -> {
@@ -651,22 +676,32 @@ pub fn em_quarentena(
   agora_ms: Int,
 ) -> Bool {
   case dict.get(estado.chats, chat_id) {
-    Ok(reg) ->
-      agora_ms < reg.quarentena_ate_ms && { !atrasada || reg.strikes >= 3 }
+    Ok(reg) -> {
+      let em_rate_limit =
+        agora_ms < reg.quarentena_ate_ms && { !atrasada || reg.strikes >= 3 }
+      let em_conduta =
+        agora_ms < reg.bloqueio_conduta_ate_ms
+        && { !atrasada || reg.silenciado_conduta }
+      em_rate_limit || em_conduta
+    }
     Error(Nil) -> False
   }
 }
 
 pub fn contar_silenciados(estado: EstadoAntiSpam, agora_ms: Int) -> Int {
   dict.fold(estado.chats, 0, fn(acc, _chat_id, reg) {
-    case agora_ms < reg.quarentena_ate_ms && reg.strikes >= 3 {
+    let silenciado_rate = agora_ms < reg.quarentena_ate_ms && reg.strikes >= 3
+    let silenciado_cond =
+      agora_ms < reg.bloqueio_conduta_ate_ms && reg.silenciado_conduta
+    case silenciado_rate || silenciado_cond {
       True -> acc + 1
       False -> acc
     }
   })
 }
 
-/// Registra uma recusa de conteúdo (`ErroConteudoRecusado`) com janela de 24h:
+/// Registra uma recusa de conteúdo (`ErroConteudoRecusado`) com janela real de
+/// 24h por timestamps, isolada do contador `strikes` de rate-limit:
 /// 1ª aviso seco, 2ª pausa de 30m, 3ª+ blackhole silencioso de 24h + alerta admin.
 pub fn registrar_recusa_conteudo(
   estado: EstadoAntiSpam,
@@ -680,28 +715,18 @@ pub fn registrar_recusa_conteudo(
     Permitido,
   ))
   let reg = obter_registro(estado, chat_id, agora_ms)
-  let anteriores = case
-    reg.ultimo_strike_conduta_ms == 0
-    || agora_ms - reg.ultimo_strike_conduta_ms > janela_conduta_ms
-  {
-    True -> 0
-    False -> reg.strikes_conduta
-  }
-  let novo_nivel = anteriores + 1
-  let base =
-    RegistroChat(
-      ..reg,
-      strikes_conduta: novo_nivel,
-      ultimo_strike_conduta_ms: agora_ms,
-    )
-  let #(novo_reg, decisao) = case novo_nivel {
+  let recentes =
+    list.filter(reg.recusas_ts, fn(ts) { agora_ms - ts <= janela_conduta_ms })
+  let novas_recusas = [agora_ms, ..recentes]
+  let total = list.length(novas_recusas)
+  let base = RegistroChat(..reg, recusas_ts: novas_recusas)
+  let #(novo_reg, decisao) = case total {
     1 -> #(base, AvisoLimite(recusa_conteudo.mensagem_usuario, 1))
     2 -> #(
       RegistroChat(
         ..base,
-        strikes: int.max(reg.strikes, 2),
-        quarentena_ate_ms: int.max(
-          reg.quarentena_ate_ms,
+        bloqueio_conduta_ate_ms: int.max(
+          reg.bloqueio_conduta_ate_ms,
           agora_ms + pausa_conduta_strike2_ms,
         ),
       ),
@@ -718,11 +743,11 @@ pub fn registrar_recusa_conteudo(
       #(
         RegistroChat(
           ..base,
-          strikes: 3,
-          quarentena_ate_ms: int.max(
-            reg.quarentena_ate_ms,
+          bloqueio_conduta_ate_ms: int.max(
+            reg.bloqueio_conduta_ate_ms,
             agora_ms + blackhole_conduta_strike3_ms,
           ),
+          silenciado_conduta: True,
         ),
         Silenciado(Some(alerta)),
       )
@@ -730,11 +755,11 @@ pub fn registrar_recusa_conteudo(
     _ -> #(
       RegistroChat(
         ..base,
-        strikes: 3,
-        quarentena_ate_ms: int.max(
-          reg.quarentena_ate_ms,
+        bloqueio_conduta_ate_ms: int.max(
+          reg.bloqueio_conduta_ate_ms,
           agora_ms + blackhole_conduta_strike3_ms,
         ),
+        silenciado_conduta: True,
       ),
       Silenciado(None),
     )
@@ -748,16 +773,14 @@ pub fn limpar_inativos(
   ttl_inatividade_ms: Int,
 ) -> EstadoAntiSpam {
   let hoje = agora_ms / dia_ms
-  // Registro com contagem de hoje ou strike de conduta ativo fica.
+  // Registro com contagem de hoje ou recusa de conduta na janela de 24h fica.
   EstadoAntiSpam(
     chats: dict.filter(estado.chats, fn(_k, reg) {
       agora_ms < reg.quarentena_ate_ms
+      || agora_ms < reg.bloqueio_conduta_ate_ms
       || agora_ms - reg.ultimo_ts_ms < ttl_inatividade_ms
       || { reg.dia == hoje && reg.pontos_no_dia >. 0.0 }
-      || {
-        reg.strikes_conduta > 0
-        && agora_ms - reg.ultimo_strike_conduta_ms < janela_conduta_ms
-      }
+      || list.any(reg.recusas_ts, fn(ts) { agora_ms - ts <= janela_conduta_ms })
     }),
   )
 }

@@ -54,7 +54,7 @@ pub fn anti_spam_nome_sem_dono_nao_da_panic_test() {
 
   anti_spam.verificar(sem_dono, chat, chat, Texto("oi"))
   |> should.equal(core_anti_spam.Permitido)
-  anti_spam.verificar_atrasada(sem_dono, chat, chat)
+  anti_spam.verificar_atrasada(sem_dono, chat, chat, mensagem.Texto("oi"))
   |> should.equal(core_anti_spam.Permitido)
   anti_spam.desbloquear(sem_dono, "5531999990000") |> should.equal(Error(Nil))
   anti_spam.contar_silenciados(sem_dono) |> should.equal(Error(Nil))
@@ -95,7 +95,7 @@ pub fn anti_spam_ator_mudo_cai_no_fallback_test() {
     process.send(resultados, #("verificar", r == core_anti_spam.Permitido))
   })
   process.spawn_unlinked(fn() {
-    let r = anti_spam.verificar_atrasada(mudo, chat, chat)
+    let r = anti_spam.verificar_atrasada(mudo, chat, chat, mensagem.Texto("oi"))
     process.send(resultados, #("atrasada", r == core_anti_spam.Permitido))
   })
   process.spawn_unlinked(fn() {

@@ -819,3 +819,36 @@ pub fn admin_e_isento_de_strikes_de_conduta_test() {
     )
   d |> should.equal(Permitido)
 }
+
+pub fn conduta_nao_polui_strikes_de_rate_limit_nem_acumula_a_cada_23h_test() {
+  let id = fixtures.id("isolado@c.us")
+  let t0 = 10_000_000
+  let h23 = 23 * 3_600_000
+
+  // 2 recusas em 24h dão pausa de 30m sem mexer no contador `strikes` de rate-limit.
+  let #(e1, _) =
+    anti_spam.registrar_recusa_conteudo(novo_estado(), id, id, None, t0)
+  let #(e2, _) = anti_spam.registrar_recusa_conteudo(e1, id, id, None, t0 + h23)
+  anti_spam.strikes_de(e2, id) |> should.equal(0)
+
+  // 3ª recusa 23h depois da 2ª (46h após a 1ª): só há 2 recusas nos últimos 24h,
+  // então NÃO pode escalar para blackhole de 24h.
+  let #(_, d3) =
+    anti_spam.registrar_recusa_conteudo(e2, id, id, None, t0 + 2 * h23)
+  d3 |> should.equal(AvisoLimite(anti_spam.aviso_conduta_strike2, 2))
+}
+
+pub fn atrasada_com_peso_respeita_cota_de_videos_test() {
+  let id = fixtures.id("atrasada_vid@c.us")
+  let agora = anti_spam.dia_ms + 1000
+  // 20 vídeos atrasados (peso 5.0 cada = 100.0 pontos) atingem o teto.
+  let estado =
+    list.fold(de_1_a(20), novo_estado(), fn(e, _) {
+      anti_spam.avaliar_atrasada_com_peso(e, id, id, None, 5.0, agora).0
+    })
+  let #(e1, d1) =
+    anti_spam.avaliar_atrasada_com_peso(estado, id, id, None, 5.0, agora)
+  d1 |> should.equal(AvisoLimite(anti_spam.aviso_limite_diario, 1))
+  anti_spam.avaliar_atrasada_com_peso(e1, id, id, None, 5.0, agora).1
+  |> should.equal(Descartado)
+}
