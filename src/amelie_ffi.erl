@@ -301,9 +301,24 @@ sair_falha_tarefa() ->
 
 %% Trava leve por chave em ETS nomeado (`amelie_locks`) mantido por um processo
 %% dono permanente para não desaparecer quando workers efêmeros terminam.
+%% Se o processo dono de uma trava morreu anormalmente, a entrada órfã é removida.
 adquirir_trava(Chave) when is_binary(Chave) ->
     garantir_tabela_travas(),
-    ets:insert_new(amelie_locks, {Chave, self()}).
+    case ets:insert_new(amelie_locks, {Chave, self()}) of
+        true -> true;
+        false ->
+            case ets:lookup(amelie_locks, Chave) of
+                [{Chave, Pid}] ->
+                    case is_process_alive(Pid) of
+                        true -> false;
+                        false ->
+                            _ = ets:delete_object(amelie_locks, {Chave, Pid}),
+                            ets:insert_new(amelie_locks, {Chave, self()})
+                    end;
+                [] ->
+                    ets:insert_new(amelie_locks, {Chave, self()})
+            end
+    end.
 
 liberar_trava(Chave) when is_binary(Chave) ->
     case ets:whereis(amelie_locks) of
