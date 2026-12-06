@@ -376,25 +376,23 @@ pub fn corpo_arquivo_com_system_para_modelo(
   )
 }
 
-/// Categorias filtradas em toda chamada, todas no limite mais rígido. Os
-/// modelos atuais vêm com o filtro desligado (`OFF`); a Amélie não pode
-/// descrever nudez nem conteúdo sexual, então o filtro vai sempre ligado.
-pub const categorias_seguranca = [
-  "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-  "HARM_CATEGORY_HARASSMENT",
-  "HARM_CATEGORY_HATE_SPEECH",
-  "HARM_CATEGORY_DANGEROUS_CONTENT",
+/// Limites de segurança por categoria enviados em toda chamada.
+/// Mantém SEXUALLY_EXPLICIT e DANGEROUS_CONTENT em BLOCK_MEDIUM_AND_ABOVE e
+/// calibra HARASSMENT/HATE_SPEECH em BLOCK_ONLY_HIGH para evitar falsos
+/// positivos em transcrições de áudios encaminhados de terceiros no histórico.
+pub const limites_seguranca = [
+  #("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_MEDIUM_AND_ABOVE"),
+  #("HARM_CATEGORY_HARASSMENT", "BLOCK_ONLY_HIGH"),
+  #("HARM_CATEGORY_HATE_SPEECH", "BLOCK_ONLY_HIGH"),
+  #("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_MEDIUM_AND_ABOVE"),
 ]
 
-/// Bloqueia a partir de probabilidade média: reduz falsos positivos em fotos
-/// cotidianas de acessibilidade mantendo bloqueio firme contra pornografia e abuso.
-pub const limite_seguranca = "BLOCK_MEDIUM_AND_ABOVE"
-
 fn configuracoes_seguranca() -> json.Json {
-  json.array(categorias_seguranca, fn(categoria) {
+  json.array(limites_seguranca, fn(par) {
+    let #(categoria, limite) = par
     json.object([
       #("category", json.string(categoria)),
-      #("threshold", json.string(limite_seguranca)),
+      #("threshold", json.string(limite)),
     ])
   })
 }
