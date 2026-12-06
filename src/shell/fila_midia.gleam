@@ -397,7 +397,7 @@ fn rotulo_usuario(tipo: TipoMidia, legenda: Option(String)) -> String {
   }
   case tipo, legenda {
     MidiaImagem, Some(l) | MidiaVideo, Some(l) | MidiaDocumento, Some(l) ->
-      base <> " " <> l
+      base <> " " <> montador.truncar(l, montador.max_chars_legenda_historico)
     _, _ -> base
   }
 }

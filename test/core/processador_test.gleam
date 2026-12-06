@@ -62,7 +62,8 @@ pub fn processar_texto_longo_test() {
   let result = processador.processar(msg, cfg, hist, processador.UsuarioComum)
   result |> should.be_ok
   let assert Ok([GerarEEnviar(para: _, prompt: prompt)]) = result
-  string.contains(prompt, texto_longo) |> should.be_true
+  string.contains(prompt, string.repeat("a", 4000)) |> should.be_true
+  string.contains(prompt, texto_longo) |> should.be_false
 }
 
 pub fn processar_comando_ponto_no_texto_test() {

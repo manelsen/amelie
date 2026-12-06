@@ -298,3 +298,64 @@ pub fn transcricao_de_audio_nao_tem_regra_visual_test() {
   |> string.contains(recusa_conteudo.frase_recusa)
   |> should.be_false
 }
+
+// ---------------------------------------------------------------------------
+// Tetos de entrada e orçamento de caracteres do histórico (E1-02)
+// ---------------------------------------------------------------------------
+
+pub fn truncar_respeita_limite_e_preserva_curto_test() {
+  montador.truncar("curto", 10) |> should.equal("curto")
+  montador.truncar(string.repeat("a", 500), 100)
+  |> string.length
+  |> should.equal(100)
+}
+
+pub fn legenda_gigante_e_truncada_no_prompt_de_midia_test() {
+  let cfg = fixtures.config_padrao()
+  let gigante = string.repeat("x", 5000) <> "MARCADOR_FINAL"
+  let prompt_img = montador.montar_para_imagem(cfg, Some(gigante))
+  let prompt_vid = montador.montar_para_video(cfg, Some(gigante))
+
+  string.contains(prompt_img, "MARCADOR_FINAL") |> should.be_false
+  string.contains(prompt_vid, "MARCADOR_FINAL") |> should.be_false
+}
+
+pub fn texto_usuario_gigante_e_truncado_em_montar_e_followup_test() {
+  let cfg = fixtures.config_padrao()
+  let gigante = string.repeat("y", 6000) <> "MARCADOR_FIM"
+  let prompt = montador.montar(gigante, cfg)
+  let followup = montador.montar_followup_video(cfg, [], gigante)
+
+  string.contains(prompt, "MARCADOR_FIM") |> should.be_false
+  string.contains(followup, "MARCADOR_FIM") |> should.be_false
+}
+
+pub fn historico_para_ia_respeita_orcamento_de_caracteres_test() {
+  let bloco = string.repeat("z", 5000)
+  let hist = [
+    mensagem.TurnoUsuario("antigo_1 " <> bloco),
+    mensagem.TurnoAssistente("resp_1 " <> bloco),
+    mensagem.TurnoUsuario("antigo_2 " <> bloco),
+    mensagem.TurnoAssistente("resp_2 " <> bloco),
+    mensagem.TurnoUsuario("recente_3 " <> bloco),
+    mensagem.TurnoAssistente("resp_3 " <> bloco),
+  ]
+
+  let recortado = montador.historico_para_ia(hist, 50)
+  let total_chars =
+    list.fold(recortado, 0, fn(acc, t) {
+      let c = case t {
+        mensagem.TurnoUsuario(s) | mensagem.TurnoAssistente(s) -> s
+      }
+      acc + string.length(c)
+    })
+
+  // Cabe no orçamento de 16_000 chars e começa por TurnoUsuario
+  { total_chars <= montador.max_chars_historico } |> should.be_true
+  { list.length(recortado) < list.length(hist) } |> should.be_true
+  case recortado {
+    [mensagem.TurnoUsuario(primeiro), ..] ->
+      string.contains(primeiro, "recente_3") |> should.be_true
+    _ -> should.fail()
+  }
+}

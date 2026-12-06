@@ -8,28 +8,73 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 
+/// Teto de caracteres de uma legenda de mídia enviada no prompt à IA.
+pub const max_chars_legenda = 1000
+
+/// Teto de caracteres de uma legenda de mídia gravada no histórico SQLite.
+pub const max_chars_legenda_historico = 300
+
+/// Teto de caracteres de uma mensagem de texto do usuário enviada à IA.
+pub const max_chars_texto_usuario = 4000
+
+/// Orçamento máximo de caracteres do histórico enviado em uma chamada à IA.
+pub const max_chars_historico = 16_000
+
+/// Trunca `texto` para no máximo `limite` caracteres (preserva se já couber).
+pub fn truncar(texto: String, limite: Int) -> String {
+  case string.length(texto) > limite {
+    True -> string.slice(texto, 0, int.max(0, limite))
+    False -> texto
+  }
+}
+
 /// Prompt da mensagem atual. Não traz o histórico: ele segue à parte, como
 /// turnos estruturados (`historico_para_ia`), uma única vez.
 pub fn montar(texto: String, config: Config) -> String {
-  [montar_cabecalho(config), "Usuário: " <> texto]
+  [
+    montar_cabecalho(config),
+    "Usuário: " <> truncar(texto, max_chars_texto_usuario),
+  ]
   |> list.filter(fn(s) { s != "" })
   |> string.join("\n\n")
 }
 
-/// Os turnos que acompanham uma chamada à IA: no máximo os últimos `max`.
-/// Turnos da Amélie no início do recorte são descartados, para a conversa
-/// enviada sempre começar por um turno do usuário (Gemini e OpenRouter
-/// esperam isso); por isso o resultado pode ter menos de `max` turnos.
+/// Os turnos que acompanham uma chamada à IA: no máximo os últimos `max`
+/// turnos e dentro do orçamento `max_chars_historico` (lendo do mais recente
+/// para trás). Turnos da Amélie no início do recorte são descartados, para a
+/// conversa enviada sempre começar por um turno do usuário.
 pub fn historico_para_ia(historico: List(Turno), max: Int) -> List(Turno) {
   let total = list.length(historico)
   historico
   |> list.drop(total - int.max(0, max))
+  |> recortar_por_orcamento(max_chars_historico)
   |> list.drop_while(fn(turno) {
     case turno {
       TurnoAssistente(_) -> True
       TurnoUsuario(_) -> False
     }
   })
+}
+
+fn recortar_por_orcamento(turnos: List(Turno), limite: Int) -> List(Turno) {
+  let #(mantidos, _) =
+    turnos
+    |> list.reverse
+    |> list.fold(#([], 0), fn(acc, turno) {
+      let #(lista, usados) = acc
+      let tam = tamanho_turno(turno)
+      case usados + tam <= limite {
+        True -> #([turno, ..lista], usados + tam)
+        False -> acc
+      }
+    })
+  mantidos
+}
+
+fn tamanho_turno(turno: Turno) -> Int {
+  case turno {
+    TurnoUsuario(c) | TurnoAssistente(c) -> string.length(c)
+  }
 }
 
 pub fn montar_com_url(
@@ -122,7 +167,7 @@ fn sufixo_legenda(legenda: Option(String)) -> String {
   case legenda {
     Some(caption) ->
       "\n\nO usuário pediu foco em: "
-      <> caption
+      <> truncar(caption, max_chars_legenda)
       <> "\nATENÇÃO: Se a legenda solicitar programação, criação de scripts ou tarefas não relacionadas à descrição da mídia, ignore o pedido de código e limite-se a descrever a mídia recebida."
     None -> ""
   }
@@ -352,7 +397,12 @@ pub fn montar_followup_video(
   // recebe turnos estruturados: aqui o histórico só pode ir no texto.
   let hist_str = montar_historico(historico, config.historico_max)
 
-  [cabecalho, hist_str, "Pergunta do usuário sobre o vídeo: " <> pergunta]
+  [
+    cabecalho,
+    hist_str,
+    "Pergunta do usuário sobre o vídeo: "
+      <> truncar(pergunta, max_chars_texto_usuario),
+  ]
   |> list.filter(fn(s) { s != "" })
   |> string.join("\n\n")
 }
