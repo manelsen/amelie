@@ -35,7 +35,6 @@ pub fn detalhada_com_poller(
     Ok(StatusPonte(conectado, logado, telefone)) -> {
       case conectado, logado, telefone {
         True, True, Some(tel) -> sistema.definir_telefone_sessao(tel)
-        _, False, _ -> sistema.limpar_telefone_sessao()
         _, _, _ -> Nil
       }
       let st = case conectado, logado {

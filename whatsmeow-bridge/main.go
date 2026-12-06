@@ -80,6 +80,7 @@ type Bridge struct {
 	groupLeaves         *leaveAttempts
 	historyMu           sync.Mutex
 	historySeen         map[types.MessageID]struct{}
+	historyRecovered    int
 	pairingMu           sync.Mutex
 	pairingGen          uint64
 	pairingStop         chan struct{}

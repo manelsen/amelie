@@ -34,8 +34,7 @@ pub fn solicitar_pareamento(
       )
     numero ->
       case portas.ponte.pedir_codigo_pareamento(numero) {
-        Ok(codigo) -> {
-          sistema.limpar_telefone_sessao()
+        Ok(codigo) ->
           avisar(
             chat_id,
             "📱 *Código de pareamento gerado:*\n`"
@@ -47,7 +46,6 @@ pub fn solicitar_pareamento(
               <> "Aparelhos conectados > Conectar com número de telefone > Digite o código.",
             portas,
           )
-        }
         Error(e) ->
           avisar(
             chat_id,
@@ -150,7 +148,6 @@ pub fn resetar_whatsapp(
   let tel = telefone_informado(args)
   case portas.ponte.resetar_sessao(tel) {
     Ok(Nil) -> {
-      sistema.limpar_telefone_sessao()
       let texto = case tel {
         "" ->
           "🔄 *Reset do WhatsApp iniciado!*\n\nSessão anterior desconectada e dados locais limpos.\nPara parear um novo celular, execute: `/parear <telefone>`"

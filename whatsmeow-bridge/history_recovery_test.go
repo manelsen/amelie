@@ -134,3 +134,26 @@ func TestCheckConnectedPhoneResetsSkipOnSameChipReconnect(t *testing.T) {
 		t.Fatal("reconexão no mesmo chip deveria resetar skipHistorySync")
 	}
 }
+
+func TestRecoverHistoryMessagesCapsAcrossMultipleChunks(t *testing.T) {
+	bridge := &Bridge{
+		cfg: Config{DBPath: filepath.Join(t.TempDir(), "session.db")},
+	}
+	if err := bridge.initQueueDB(); err != nil {
+		t.Fatalf("initQueueDB falhou: %v", err)
+	}
+	defer bridge.queueDB.Close()
+
+	bridge.historyRecovered = historyRecoveryMaxMessages
+	// Com o orçamento global esgotado, não chega a chamar processMessage (que falharia com cliente nil).
+	bridge.recoverHistoryMessages([]*events.Message{historyMsg("excedente", false, time.Now())})
+	if bridge.historyRecovered != historyRecoveryMaxMessages {
+		t.Fatalf("esperava contador em %d, obteve %d", historyRecoveryMaxMessages, bridge.historyRecovered)
+	}
+
+	// Nova reconexão zera o orçamento global.
+	bridge.checkConnectedPhone("5511999990001")
+	if bridge.historyRecovered != 0 {
+		t.Fatalf("esperava orçamento zerado após reconexão, obteve %d", bridge.historyRecovered)
+	}
+}

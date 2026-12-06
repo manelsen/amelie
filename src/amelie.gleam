@@ -378,15 +378,13 @@ fn tratar_evento_ponte(
         Error(_) -> resposta_json(400, "{\"error\":\"invalid payload\"}")
         Ok(evt) -> {
           case evt {
-            ponte_porta.WhatsappCaiu(_)
-            | ponte_porta.CodigoPareamentoGerado(_, _) ->
-              sistema.limpar_telefone_sessao()
             ponte_porta.WhatsappVoltou ->
               case ponte.checar_status() {
                 Ok(ponte_porta.StatusPonte(True, True, Some(tel))) ->
                   sistema.definir_telefone_sessao(tel)
                 _ -> Nil
               }
+            _ -> Nil
           }
           // Falha no envio vira 502: a ponte tenta de novo.
           case avisos_ponte.avisar(evt, mensageiro, admin) {

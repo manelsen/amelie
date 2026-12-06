@@ -39,6 +39,10 @@ func (b *Bridge) handleConnectedChipCheck() {
 }
 
 func (b *Bridge) checkConnectedPhone(currentPhone string) {
+	b.historyMu.Lock()
+	b.historyRecovered = 0
+	b.historyMu.Unlock()
+
 	if b.queueDB == nil || currentPhone == "" {
 		return
 	}
@@ -148,8 +152,20 @@ func (b *Bridge) recoverHistoryMessages(msgs []*events.Message) {
 		b.historySeen = make(map[types.MessageID]struct{})
 	}
 
+	remaining := historyRecoveryMaxMessages - b.historyRecovered
+	if remaining <= 0 {
+		log.Printf("[WhatsApp] History sync ignorado: teto de %d mensagens por reconexão já atingido", historyRecoveryMaxMessages)
+		return
+	}
+	if len(msgs) > remaining {
+		msgs = capRecentHistoryMessages(msgs, remaining)
+	}
+
 	delivered := 0
 	for _, msg := range msgs {
+		if b.historyRecovered >= historyRecoveryMaxMessages {
+			break
+		}
 		if _, seen := b.historySeen[msg.Info.ID]; seen {
 			continue
 		}
@@ -158,6 +174,7 @@ func (b *Bridge) recoverHistoryMessages(msgs []*events.Message) {
 		}
 		b.historySeen[msg.Info.ID] = struct{}{}
 		b.processMessage(msg)
+		b.historyRecovered++
 		delivered++
 	}
 }

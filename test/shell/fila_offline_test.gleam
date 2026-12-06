@@ -679,4 +679,90 @@ pub fn troca_de_chip_preserva_pendente_do_chip_novo_e_descarta_antigo_e_legado_t
   process.receive(descartadas, 100) |> should.be_error
   process.receive(enviadas, 1000) |> should.equal(Ok(chat_novo))
   process.receive(enviadas, 100) |> should.be_error
+  sistema.limpar_telefone_sessao()
+}
+
+pub fn troca_de_chip_apos_queda_sem_pendentes_previos_descarta_backlog_test() {
+  sistema.limpar_telefone_sessao()
+  let descartadas = process.new_subject()
+  let enviadas = process.new_subject()
+
+  let chat_outage = fixtures.id("5511900000010@s.whatsapp.net")
+  let chat_novo = fixtures.id("5511900000011@s.whatsapp.net")
+
+  let tx_outage =
+    t.Transacao(
+      ..t.novo(chat_outage, t.RespostaTexto, "gerada na queda"),
+      id: Some(201),
+      remetente: "amelie",
+      criado_em: sistema.agora_s(),
+    )
+  let tx_novo =
+    t.Transacao(
+      ..t.novo(chat_novo, t.RespostaTexto, "chip novo"),
+      id: Some(202),
+      remetente: "5511999990002",
+      criado_em: sistema.agora_s(),
+    )
+
+  let proximo_pendentes =
+    fila_de_itens([[], [tx_outage], [tx_outage, tx_novo]], [])
+  let proximo_status =
+    fila_de_itens(
+      [
+        StatusPonte(
+          conectado: True,
+          logado: True,
+          telefone: Some("5511999990001"),
+        ),
+        StatusPonte(conectado: False, logado: False, telefone: None),
+        StatusPonte(
+          conectado: True,
+          logado: True,
+          telefone: Some("5511999990002"),
+        ),
+      ],
+      StatusPonte(conectado: True, logado: True, telefone: None),
+    )
+
+  let transacoes =
+    TransacaoPorta(
+      ..portas_fake.transacao_noop(),
+      obter_pendentes: fn() { Ok(proximo_pendentes()) },
+      atualizar_status: fn(id, status) {
+        case status {
+          t.Descartada -> process.send(descartadas, id)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+    )
+  let mensageiro =
+    MensageiroPorta(..portas_fake.mensageiro_ok(), enviar: fn(cid, _) {
+      process.send(enviadas, cid)
+      Ok(Nil)
+    })
+  let ponte =
+    PontePorta(..ponte_ok(), checar_status: fn() { Ok(proximo_status()) })
+
+  let assert Ok(fila) = fila_offline.iniciar(transacoes, mensageiro, ponte, 3)
+
+  // Ciclo 1: sem pendentes, mas inicializa ultimo_telefone = 5511999990001.
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+
+  // Ciclo 2: sessão caída, tx_outage aguarda sem apagar ultimo_telefone.
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+  process.receive(enviadas, 100) |> should.be_error
+  process.receive(descartadas, 100) |> should.be_error
+
+  // Ciclo 3: chip trocou para 5511999990002; descarta 201 e entrega 202.
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+  process.receive(descartadas, 1000) |> should.equal(Ok(201))
+  process.receive(descartadas, 100) |> should.be_error
+  process.receive(enviadas, 1000) |> should.equal(Ok(chat_novo))
+  process.receive(enviadas, 100) |> should.be_error
+  sistema.limpar_telefone_sessao()
 }

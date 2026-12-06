@@ -234,7 +234,13 @@ fn processar_pendentes(state: Estado) -> Estado {
   case state.transacoes.obter_pendentes() {
     Ok([]) -> {
       logging.log(logging.Debug, "FilaOffline: nenhuma transação pendente")
-      state
+      case state.ultimo_telefone {
+        Some(_) -> state
+        None -> {
+          let #(_, tel_atual) = status_whatsapp(state)
+          Estado(..state, ultimo_telefone: tel_atual)
+        }
+      }
     }
 
     Ok(pendentes) -> {
@@ -249,11 +255,15 @@ fn processar_pendentes(state: Estado) -> Estado {
         list.any(pendentes, fn(tx) {
           id_chat.canal(tx.chat_id) == id_chat.CanalWhatsapp
         })
+      let tel_anterior = case state.ultimo_telefone {
+        Some(_) -> state.ultimo_telefone
+        None -> sistema.obter_telefone_sessao()
+      }
       let #(whatsapp_disponivel, tel_atual) = case tem_whatsapp {
         True -> status_whatsapp(state)
         False -> #(False, None)
       }
-      let chip_trocou = case state.ultimo_telefone, tel_atual {
+      let chip_trocou = case tel_anterior, tel_atual {
         Some(ant), Some(atual) -> !mesmo_telefone(ant, atual)
         _, _ -> False
       }
@@ -322,7 +332,6 @@ fn status_whatsapp(state: Estado) -> #(Bool, Option(String)) {
     Ok(status) -> {
       case status.conectado, status.logado, status.telefone {
         True, True, Some(tel) -> sistema.definir_telefone_sessao(tel)
-        _, False, _ -> sistema.limpar_telefone_sessao()
         _, _, _ -> Nil
       }
       #(status.conectado && status.logado, status.telefone)
