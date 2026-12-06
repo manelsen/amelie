@@ -10,7 +10,7 @@ import gleam/option.{type Option}
 pub const cabecalho_token = "x-amelie-bridge-token"
 
 pub type StatusPonte {
-  StatusPonte(conectado: Bool, logado: Bool)
+  StatusPonte(conectado: Bool, logado: Bool, telefone: Option(String))
 }
 
 pub type PontePorta {

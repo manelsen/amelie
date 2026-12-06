@@ -15,11 +15,19 @@ import shell/fila_offline
 import shell/sistema
 
 fn ponte_ok() {
-  portas_fake.ponte_com_status(StatusPonte(conectado: True, logado: True))
+  portas_fake.ponte_com_status(StatusPonte(
+    conectado: True,
+    logado: True,
+    telefone: None,
+  ))
 }
 
 fn ponte_deslogada() {
-  portas_fake.ponte_com_status(StatusPonte(conectado: True, logado: False))
+  portas_fake.ponte_com_status(StatusPonte(
+    conectado: True,
+    logado: False,
+    telefone: None,
+  ))
 }
 
 fn tx_pendente(id: Int, tentativas: Int) -> t.Transacao {
@@ -465,4 +473,46 @@ pub fn ator_periodico_dispara_ciclos_sozinho_test() {
   process.kill(iniciado.pid)
   let _ = process.unregister(nome)
   Nil
+}
+
+pub fn troca_de_chip_descarta_pendentes_do_chip_anterior_test() {
+  let descartadas = process.new_subject()
+  let enviadas = process.new_subject()
+  let tx_chip_antigo =
+    t.Transacao(
+      ..t.novo(fixtures.chat_id(), t.RespostaTexto, "oi"),
+      id: Some(77),
+      remetente: "5511999990001",
+    )
+  let transacoes =
+    TransacaoPorta(
+      ..portas_fake.transacao_noop(),
+      obter_pendentes: fn() { Ok([tx_chip_antigo]) },
+      atualizar_status: fn(id, status) {
+        case status {
+          t.Descartada -> process.send(descartadas, id)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+    )
+  let mensageiro =
+    MensageiroPorta(..portas_fake.mensageiro_ok(), enviar: fn(cid, _) {
+      process.send(enviadas, cid)
+      Ok(Nil)
+    })
+  let ponte_novo_chip =
+    portas_fake.ponte_com_status(StatusPonte(
+      conectado: True,
+      logado: True,
+      telefone: Some("5511999990002"),
+    ))
+
+  let assert Ok(fila) =
+    fila_offline.iniciar(transacoes, mensageiro, ponte_novo_chip, 3)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+
+  process.receive(descartadas, 1000) |> should.equal(Ok(77))
+  process.receive(enviadas, 100) |> should.be_error
 }

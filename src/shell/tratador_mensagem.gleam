@@ -152,7 +152,8 @@ fn processar_mensagem_com_anti_spam(
       )
   }
   case decisao {
-    core_anti_spam.Permitido -> processar_mensagem(msg, portas)
+    core_anti_spam.Permitido ->
+      processar_mensagem(msg, chegada == Atrasada, portas)
     core_anti_spam.AvisoLimite(motivo, nivel) ->
       avisar_limite(motivo, nivel, msg, portas)
     core_anti_spam.Adiar(espera_ms, avisar_usuario) ->
@@ -208,7 +209,7 @@ fn adiar_midia(
         let desfecho =
           tarefa_isolada.executar(
             fn() {
-              processar_mensagem(msg, portas)
+              processar_mensagem(msg, False, portas)
               |> sistema.registrar_falha("Falha ao processar mídia adiada")
             },
             tempo_maximo_adiada_ms,
@@ -310,7 +311,11 @@ fn limpar_midia_se_descartada(msg: Mensagem) -> Nil {
   }
 }
 
-fn processar_mensagem(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
+fn processar_mensagem(
+  msg: Mensagem,
+  atrasada: Bool,
+  portas: Portas,
+) -> Result(Nil, Erro) {
   let trace_id = extrair_trace_id(msg)
   logging.log(
     logging.Info,
@@ -324,7 +329,7 @@ fn processar_mensagem(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
   |> sistema.registrar_falha("Falha ao registrar usuário")
 
   metricas.registrar(portas.metricas, metricas_resumo.MensagensProcessadas)
-  use e <- result.try_recover(tratar_interno(msg, portas))
+  use e <- result.try_recover(tratar_interno(msg, atrasada, portas))
   limpar_midia_se_descartada(msg)
   metricas.registrar(portas.metricas, metricas_resumo.Erros)
   logging.log(
@@ -367,7 +372,11 @@ fn aplicar_strike_conduta(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
   }
 }
 
-fn tratar_interno(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
+fn tratar_interno(
+  msg: Mensagem,
+  atrasada: Bool,
+  portas: Portas,
+) -> Result(Nil, Erro) {
   use cfg <- result.try(portas.config.obter(msg.chat_id))
   use hist <- result.try(portas.historico.obter(msg.chat_id))
   let admin_id = sistema.admin_chat_id()
@@ -388,7 +397,7 @@ fn tratar_interno(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
     True -> Nil
   }
   acoes
-  |> list.map(executar_acao(_, admin_id, msg, cfg, hist, portas))
+  |> list.map(executar_acao(_, admin_id, msg, cfg, hist, atrasada, portas))
   |> result.all
   |> result.map(fn(_) { Nil })
 }
@@ -402,6 +411,7 @@ fn executar_acao(
   msg: Mensagem,
   cfg: Config,
   hist: List(Turno),
+  atrasada: Bool,
   portas: Portas,
 ) -> Result(Nil, Erro) {
   use <- bool.lazy_guard(!autorizacao.permitido(acao, admin_id, msg), fn() {
@@ -425,7 +435,7 @@ fn executar_acao(
     SalvarConfig(nova_cfg) -> portas.config.salvar(nova_cfg)
     LimparHistorico(chat_id) -> conversa.limpar_historico(chat_id, cfg, portas)
     EnfileirarMidia(chat_id, tipo) ->
-      conversa.enfileirar_midia(chat_id, tipo, msg, cfg, portas)
+      conversa.enfileirar_midia(chat_id, tipo, msg, cfg, atrasada, portas)
     SnapshotHistorico(chat_id) ->
       conversa.resumir_historico(chat_id, cfg, portas)
     AlterarModelo(chat_id, provedor, modelo) ->

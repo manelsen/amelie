@@ -67,6 +67,7 @@ pub type Contexto {
     video_contexto: VideoContextoPorta,
     metricas: Metricas,
     ao_recusar: fn(Mensagem) -> Option(String),
+    atrasada: Bool,
   )
 }
 
@@ -265,7 +266,10 @@ fn descrever(
     logging.Info,
     prefixo <> " Iniciando processamento para " <> privacidade.mascarar(chat_id),
   )
-  reagir_inicio(msg, ctx.mensageiro)
+  case ctx.atrasada {
+    False -> reagir_inicio(msg, ctx.mensageiro)
+    True -> Nil
+  }
   use resposta <- result.try(
     gerar() |> result.map_error(avisar_falha(chat_id, msg, ctx, _)),
   )
@@ -274,7 +278,10 @@ fn descrever(
     prefixo <> " Concluído para " <> privacidade.mascarar(chat_id),
   )
   metricas.registrar(ctx.metricas, metricas_resumo.MidiaPorTipo(tipo))
-  reagir(msg, "🆗", ctx.mensageiro)
+  case ctx.atrasada {
+    False -> reagir(msg, "🆗", ctx.mensageiro)
+    True -> Nil
+  }
   entregar(chat_id, tipo, resposta, msg, ctx)
 }
 

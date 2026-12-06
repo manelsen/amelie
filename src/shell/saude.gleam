@@ -30,7 +30,7 @@ pub fn detalhada_com_poller(
   }
 
   let #(wa_status, wa_connected, wa_logged_in) = case ponte.checar_status() {
-    Ok(StatusPonte(conectado, logado)) -> {
+    Ok(StatusPonte(conectado, logado, _)) -> {
       let st = case conectado, logado {
         True, True -> "ok"
         False, True -> "disconnected"
@@ -114,7 +114,7 @@ pub fn publica(
     Error(_) -> False
   }
   let wa_ok = case ponte.checar_status() {
-    Ok(StatusPonte(True, True)) -> True
+    Ok(StatusPonte(True, True, _)) -> True
     _ -> False
   }
   let #(codigo, status) = case sqlite_ok, wa_ok {
