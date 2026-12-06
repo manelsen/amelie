@@ -18,9 +18,48 @@ import (
 // dessa resposta; o que a ponte já entregou é barrado pela deduplicação da
 // webhook_queue e, no Gleam, pela de mensagens_recebidas.
 
-// historyRecoveryMaxAge acompanha idade_maxima_mensagem_s do Gleam, que
-// ignora mensagens mais antigas que isso.
-const historyRecoveryMaxAge = 48 * time.Hour
+// historyRecoveryMaxAge limita a janela de recuperação após downtime para
+// evitar despejar dias inteiros de backlog de uma vez.
+const historyRecoveryMaxAge = 6 * time.Hour
+
+// historyRecoveryMaxMessages limita quantas mensagens pendentes são
+// recuperadas por pacote de HistorySync (mantendo as mais recentes).
+const historyRecoveryMaxMessages = 15
+
+// historyRecoveryDelay espaça a entrega de mensagens recuperadas do HistorySync.
+// Variável para testes poderem zerá-la.
+var historyRecoveryDelay = 5 * time.Second
+
+func (b *Bridge) handleConnectedChipCheck() {
+	c := b.wa()
+	if c == nil || c.Store == nil || c.Store.ID == nil || b.queueDB == nil {
+		return
+	}
+	currentPhone := c.Store.ID.User
+	if currentPhone == "" {
+		return
+	}
+	lastPhone := b.getMeta("last_connected_phone")
+	if lastPhone != "" && !samePhoneNumber(lastPhone, currentPhone) {
+		log.Printf(
+			"[WhatsApp] Troca de chip detectada (%s -> %s): ignorando HistorySync e limpando fila pendente",
+			maskID(lastPhone),
+			maskID(currentPhone),
+		)
+		b.skipHistorySync.Store(true)
+		if n, err := b.clearPendingWebhooks(); err == nil && n > 0 {
+			log.Printf("[WhatsApp] %d webhook(s) pendente(s) do chip anterior descartado(s)", n)
+		}
+	}
+	_ = b.setMeta("last_connected_phone", currentPhone)
+}
+
+func capRecentHistoryMessages(msgs []*events.Message, max int) []*events.Message {
+	if max <= 0 || len(msgs) <= max {
+		return msgs
+	}
+	return msgs[len(msgs)-max:]
+}
 
 // pendingHistoryMessages devolve, em ordem cronológica, as mensagens do
 // usuário de uma conversa que vieram depois da última resposta da Amélie e
@@ -49,6 +88,10 @@ func pendingHistoryMessages(msgs []*events.Message, now time.Time) []*events.Mes
 }
 
 func (b *Bridge) handleHistorySync(evt *events.HistorySync) {
+	if b.skipHistorySync.Load() {
+		log.Printf("[WhatsApp] History sync ignorado: sessão iniciada após troca de chip")
+		return
+	}
 	c := b.wa()
 	if evt.Data == nil || c == nil {
 		return
@@ -77,16 +120,22 @@ func (b *Bridge) handleHistorySync(evt *events.HistorySync) {
 	sort.SliceStable(pending, func(i, j int) bool {
 		return pending[i].Info.Timestamp.Before(pending[j].Info.Timestamp)
 	})
+	if len(pending) > historyRecoveryMaxMessages {
+		log.Printf(
+			"[WhatsApp] History sync limitado: mantendo %d mais recentes de %d pendentes",
+			historyRecoveryMaxMessages,
+			len(pending),
+		)
+		pending = capRecentHistoryMessages(pending, historyRecoveryMaxMessages)
+	}
 
 	log.Printf("[WhatsApp] History sync: %d mensagem(ns) sem resposta a recuperar", len(pending))
 	// Fora do handler: o download de mídia não pode segurar as mensagens novas.
 	go b.recoverHistoryMessages(pending)
 }
 
-// recoverHistoryMessages entrega as mensagens recuperadas uma a uma. Os
-// pacotes de history sync chegam em sequência e podem repetir mensagens; o
-// mutex mantém a ordem entre pacotes e o conjunto evita baixar a mesma mídia
-// duas vezes.
+// recoverHistoryMessages entrega as mensagens recuperadas uma a uma, com
+// cadência entre cada mensagem para evitar rajadas de saída.
 func (b *Bridge) recoverHistoryMessages(msgs []*events.Message) {
 	b.historyMu.Lock()
 	defer b.historyMu.Unlock()
@@ -94,11 +143,16 @@ func (b *Bridge) recoverHistoryMessages(msgs []*events.Message) {
 		b.historySeen = make(map[types.MessageID]struct{})
 	}
 
+	delivered := 0
 	for _, msg := range msgs {
 		if _, seen := b.historySeen[msg.Info.ID]; seen {
 			continue
 		}
+		if delivered > 0 && historyRecoveryDelay > 0 {
+			time.Sleep(historyRecoveryDelay)
+		}
 		b.historySeen[msg.Info.ID] = struct{}{}
 		b.processMessage(msg)
+		delivered++
 	}
 }

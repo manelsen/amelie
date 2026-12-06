@@ -35,11 +35,54 @@ func (b *Bridge) initQueueDB() error {
 		return err
 	}
 
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS bridge_meta (
+		key   TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	)`)
+	if err != nil {
+		db.Close()
+		return err
+	}
+
 	// Aplica a retenção já na inicialização
 	pruneWebhookQueue(db)
 
 	b.queueDB = db
 	return nil
+}
+
+func (b *Bridge) getMeta(key string) string {
+	if b.queueDB == nil {
+		return ""
+	}
+	var val string
+	if err := b.queueDB.QueryRow(`SELECT value FROM bridge_meta WHERE key = ?`, key).Scan(&val); err != nil {
+		return ""
+	}
+	return val
+}
+
+func (b *Bridge) setMeta(key, value string) error {
+	if b.queueDB == nil {
+		return nil
+	}
+	_, err := b.queueDB.Exec(
+		`INSERT INTO bridge_meta (key, value) VALUES (?1, ?2)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		key, value,
+	)
+	return err
+}
+
+func (b *Bridge) clearPendingWebhooks() (int64, error) {
+	if b.queueDB == nil {
+		return 0, nil
+	}
+	res, err := b.queueDB.Exec(`DELETE FROM webhook_queue WHERE delivered_at IS NULL`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (b *Bridge) enqueueAndDeliver(payload IncomingWebhook) error {
