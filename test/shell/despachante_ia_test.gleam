@@ -2,6 +2,7 @@
 // provedor: o OpenRouter não tem safetySettings.
 
 import core/recusa_conteudo
+import dominio/config
 import dominio/erro
 import dominio/provedor.{Gemini, OpenRouter}
 import gleam/list
@@ -51,4 +52,42 @@ pub fn resposta_normal_passa_test() {
   let disp = portas_fake.despachante_ia_ok("Um gato dormindo.")
   despachante_ia.processar_imagem(disp, <<>>, "image/png", "p", Gemini, "m")
   |> should.equal(Ok("Um gato dormindo."))
+}
+
+pub fn roteamento_hibrido_escolhe_hydrogen_para_texto_e_resumo_test() {
+  despachante_ia.modelo_para_tarefa(
+    Gemini,
+    config.modelo_padrao,
+    despachante_ia.TarefaTexto,
+  )
+  |> should.equal("gemini-4-hydrogen")
+
+  despachante_ia.modelo_para_tarefa(
+    Gemini,
+    config.modelo_padrao,
+    despachante_ia.TarefaResumo,
+  )
+  |> should.equal("gemini-4-hydrogen")
+
+  despachante_ia.modelo_para_tarefa(
+    Gemini,
+    config.modelo_padrao,
+    despachante_ia.TarefaMidia,
+  )
+  |> should.equal("gemini-3.5-flash-lite")
+
+  // Override explícito ou OpenRouter não são alterados.
+  despachante_ia.modelo_para_tarefa(
+    Gemini,
+    "gemini-3.8-flash",
+    despachante_ia.TarefaTexto,
+  )
+  |> should.equal("gemini-3.8-flash")
+
+  despachante_ia.modelo_para_tarefa(
+    OpenRouter,
+    config.modelo_padrao,
+    despachante_ia.TarefaTexto,
+  )
+  |> should.equal(config.modelo_padrao)
 }

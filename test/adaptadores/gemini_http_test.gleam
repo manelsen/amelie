@@ -215,3 +215,31 @@ pub fn generation_config_por_tipo_de_chamada_test() {
   |> configuracao_de_geracao
   |> should.equal(#(400, 512))
 }
+
+pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
+  let decoder = {
+    use max_tokens <- decode.subfield(
+      ["generationConfig", "maxOutputTokens"],
+      decode.int,
+    )
+    use level <- decode.subfield(
+      ["generationConfig", "thinkingConfig", "thinkingLevel"],
+      decode.string,
+    )
+    decode.success(#(max_tokens, level))
+  }
+
+  let texto_json =
+    gemini_http.corpo_texto_para_modelo(
+      [mensagem.TurnoUsuario("oi")],
+      "prompt",
+      "gemini-4-hydrogen",
+    )
+    |> gemini_http.corpo_para_texto
+  json.parse(texto_json, decoder) |> should.equal(Ok(#(4096, "low")))
+
+  let resumo_json =
+    gemini_http.corpo_resumo_para_modelo("resuma", "gemini-4-hydrogen")
+    |> gemini_http.corpo_para_texto
+  json.parse(resumo_json, decoder) |> should.equal(Ok(#(400, "low")))
+}

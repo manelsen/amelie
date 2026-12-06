@@ -5,6 +5,7 @@
 // Não há troca de provedor: usa só o da configuração do chat.
 
 import core/recusa_conteudo
+import dominio/config
 import dominio/erro.{type Erro}
 import dominio/mensagem.{type Turno}
 import dominio/provedor.{type Provedor, Gemini, OpenRouter}
@@ -98,6 +99,28 @@ pub fn como_porta(disp_porta: DespachanteIAPorta) -> IAPorta {
   )
 }
 
+/// Tipo de tarefa para o roteamento híbrido de modelos no Gemini.
+pub type TipoTarefa {
+  TarefaTexto
+  TarefaResumo
+  TarefaMidia
+}
+
+/// Roteamento híbrido: quando o chat usa o padrão Gemini (`gemini-3.5-flash-lite`),
+/// direciona texto e resumos de bloco para `gemini-4-hydrogen` (low) e mantém
+/// mídia em `gemini-3.5-flash-lite`. Overrides explícitos ou OpenRouter seguem intactos.
+pub fn modelo_para_tarefa(
+  provedor: Provedor,
+  modelo_config: String,
+  tarefa: TipoTarefa,
+) -> String {
+  case provedor, modelo_config == config.modelo_padrao, tarefa {
+    Gemini, True, TarefaTexto | Gemini, True, TarefaResumo ->
+      config.modelo_texto_padrao
+    _, _, _ -> modelo_config
+  }
+}
+
 pub fn gerar_texto(
   disp: DespachanteIA,
   prompt: String,
@@ -106,7 +129,8 @@ pub fn gerar_texto(
   modelo: String,
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
-  porta.gerar_texto(prompt, historico, modelo)
+  let modelo_efetivo = modelo_para_tarefa(provedor, modelo, TarefaTexto)
+  porta.gerar_texto(prompt, historico, modelo_efetivo)
   |> result.try(recusa_conteudo.verificar)
 }
 
@@ -117,7 +141,8 @@ pub fn gerar_resumo(
   modelo: String,
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
-  porta.gerar_resumo(prompt, modelo)
+  let modelo_efetivo = modelo_para_tarefa(provedor, modelo, TarefaResumo)
+  porta.gerar_resumo(prompt, modelo_efetivo)
   |> result.try(recusa_conteudo.verificar)
 }
 
@@ -130,7 +155,8 @@ pub fn processar_imagem(
   modelo: String,
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
-  porta.processar_imagem(dados, mime, prompt, modelo)
+  let modelo_efetivo = modelo_para_tarefa(provedor, modelo, TarefaMidia)
+  porta.processar_imagem(dados, mime, prompt, modelo_efetivo)
   |> result.try(recusa_conteudo.verificar)
 }
 
@@ -143,7 +169,8 @@ pub fn processar_audio(
   modelo: String,
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
-  porta.processar_audio(dados, mime, prompt, modelo)
+  let modelo_efetivo = modelo_para_tarefa(provedor, modelo, TarefaMidia)
+  porta.processar_audio(dados, mime, prompt, modelo_efetivo)
   |> result.try(recusa_conteudo.verificar)
 }
 
@@ -155,7 +182,8 @@ pub fn processar_video(
   modelo: String,
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
-  porta.processar_video(uri, prompt, modelo)
+  let modelo_efetivo = modelo_para_tarefa(provedor, modelo, TarefaMidia)
+  porta.processar_video(uri, prompt, modelo_efetivo)
   |> result.try(recusa_conteudo.verificar)
 }
 
@@ -168,7 +196,8 @@ pub fn processar_documento(
   modelo: String,
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
-  porta.processar_documento(dados, mime, prompt, modelo)
+  let modelo_efetivo = modelo_para_tarefa(provedor, modelo, TarefaMidia)
+  porta.processar_documento(dados, mime, prompt, modelo_efetivo)
   |> result.try(recusa_conteudo.verificar)
 }
 

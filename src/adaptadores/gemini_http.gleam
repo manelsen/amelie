@@ -71,7 +71,7 @@ fn gerar_texto(
   historico: List(Turno),
   modelo: String,
 ) -> Result(String, Erro) {
-  let body = corpo_texto(historico, prompt)
+  let body = corpo_texto_para_modelo(historico, prompt, modelo)
   use resp_body <- result.try(post_gemini(
     api_key,
     prefixo_permitido,
@@ -83,6 +83,16 @@ fn gerar_texto(
 
 /// Corpo da conversa de texto: histórico em turnos e a mensagem atual.
 pub fn corpo_texto(historico: List(Turno), prompt: String) -> CorpoGemini {
+  corpo_texto_para_modelo(historico, prompt, "gemini-3.5-flash-lite")
+}
+
+/// Corpo da conversa de texto calibrado pelo modelo (`gemini-4-*` usa
+/// `thinkingLevel: "low"`; demais usam `thinkingBudget: 512`).
+pub fn corpo_texto_para_modelo(
+  historico: List(Turno),
+  prompt: String,
+  modelo: String,
+) -> CorpoGemini {
   montar_corpo(
     [
       #(
@@ -91,7 +101,7 @@ pub fn corpo_texto(historico: List(Turno), prompt: String) -> CorpoGemini {
       ),
     ],
     4096,
-    512,
+    pensamento_para_texto(modelo),
   )
 }
 
@@ -101,7 +111,7 @@ fn gerar_resumo(
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
-  let body = corpo_resumo_bloco(prompt)
+  let body = corpo_resumo_para_modelo(prompt, modelo)
   use resp_body <- result.try(post_gemini(
     api_key,
     prefixo_permitido,
@@ -114,10 +124,16 @@ fn gerar_resumo(
 /// Corpo de sumarização de bloco de histórico: `maxOutputTokens: 400`,
 /// `thinkingBudget: 512`.
 pub fn corpo_resumo_bloco(prompt: String) -> CorpoGemini {
+  corpo_resumo_para_modelo(prompt, "gemini-3.5-flash-lite")
+}
+
+/// Corpo de sumarização de bloco calibrado pelo modelo (`gemini-4-*` usa
+/// `thinkingLevel: "low"`; demais usam `thinkingBudget: 512`).
+pub fn corpo_resumo_para_modelo(prompt: String, modelo: String) -> CorpoGemini {
   montar_corpo(
     [#("contents", json.preprocessed_array([conteudo_json("user", prompt)]))],
     400,
-    512,
+    pensamento_para_texto(modelo),
   )
 }
 
@@ -194,7 +210,7 @@ pub fn corpo_inline(
       #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
     ],
     2048,
-    0,
+    SemPensamento,
   )
 }
 
@@ -274,7 +290,7 @@ pub fn corpo_video(uri: String, prompt: String) -> CorpoGemini {
       #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
     ],
     4096,
-    0,
+    SemPensamento,
   )
 }
 
@@ -321,7 +337,7 @@ pub fn corpo_arquivo_com_system(
       ),
     ],
     8192,
-    0,
+    SemPensamento,
   )
 }
 
@@ -359,31 +375,44 @@ pub fn corpo_para_texto(corpo: CorpoGemini) -> String {
   corpo.json
 }
 
+/// Configuração de raciocínio enviada em `generationConfig.thinkingConfig`.
+pub type ConfigPensamento {
+  SemPensamento
+  Orcamento(Int)
+  Nivel(String)
+}
+
+fn pensamento_para_texto(modelo: String) -> ConfigPensamento {
+  case string.starts_with(modelo, "gemini-4-") {
+    True -> Nivel("low")
+    False -> Orcamento(512)
+  }
+}
+
 fn configuracao_geracao(
   max_output_tokens: Int,
-  thinking_budget: Int,
+  pensamento: ConfigPensamento,
 ) -> json.Json {
+  let thinking = case pensamento {
+    SemPensamento -> json.object([#("thinkingBudget", json.int(0))])
+    Orcamento(n) -> json.object([#("thinkingBudget", json.int(n))])
+    Nivel(nivel) -> json.object([#("thinkingLevel", json.string(nivel))])
+  }
   json.object([
     #("maxOutputTokens", json.int(max_output_tokens)),
-    #(
-      "thinkingConfig",
-      json.object([#("thinkingBudget", json.int(thinking_budget))]),
-    ),
+    #("thinkingConfig", thinking),
   ])
 }
 
 fn montar_corpo(
   campos: List(#(String, json.Json)),
   max_output_tokens: Int,
-  thinking_budget: Int,
+  pensamento: ConfigPensamento,
 ) -> CorpoGemini {
   json.object(
     list.append(campos, [
       #("safetySettings", configuracoes_seguranca()),
-      #(
-        "generationConfig",
-        configuracao_geracao(max_output_tokens, thinking_budget),
-      ),
+      #("generationConfig", configuracao_geracao(max_output_tokens, pensamento)),
     ]),
   )
   |> json.to_string

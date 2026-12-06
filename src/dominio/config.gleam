@@ -4,6 +4,9 @@ import gleam/option.{type Option, None}
 
 pub const modelo_padrao = "gemini-3.5-flash-lite"
 
+/// Modelo padrão para conversas de texto e sumarização de blocos no roteamento híbrido.
+pub const modelo_texto_padrao = "gemini-4-hydrogen"
+
 pub type ModoDescricao {
   Curto
   Longo
