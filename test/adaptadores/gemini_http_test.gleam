@@ -163,3 +163,50 @@ pub fn todo_corpo_de_requisicao_leva_seguranca_maxima_test() {
     |> should.equal(seguranca_esperada)
   })
 }
+
+// ---------------------------------------------------------------------------
+// Configurações de geração (E1-01): thinkingBudget e maxOutputTokens por tipo
+// de chamada para cortar thinking tokens invisíveis em mídia.
+// ---------------------------------------------------------------------------
+
+fn configuracao_de_geracao(corpo: String) -> #(Int, Int) {
+  let decoder = {
+    use max_tokens <- decode.subfield(
+      ["generationConfig", "maxOutputTokens"],
+      decode.int,
+    )
+    use thinking_budget <- decode.subfield(
+      ["generationConfig", "thinkingConfig", "thinkingBudget"],
+      decode.int,
+    )
+    decode.success(#(max_tokens, thinking_budget))
+  }
+  let assert Ok(cfg) = json.parse(corpo, decoder)
+  cfg
+}
+
+pub fn generation_config_por_tipo_de_chamada_test() {
+  gemini_http.corpo_texto([mensagem.TurnoUsuario("oi")], "prompt")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao
+  |> should.equal(#(4096, 512))
+
+  gemini_http.corpo_inline(<<1, 2, 3>>, "image/jpeg", "prompt")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao
+  |> should.equal(#(2048, 0))
+
+  gemini_http.corpo_video("https://exemplo/arquivo", "prompt")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao
+  |> should.equal(#(4096, 0))
+
+  gemini_http.corpo_arquivo_com_system(
+    "https://exemplo/arquivo",
+    "audio/ogg",
+    "prompt",
+  )
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao
+  |> should.equal(#(8192, 0))
+}
