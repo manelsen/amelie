@@ -15,7 +15,7 @@ import gleam/http/request
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import logging
@@ -101,7 +101,7 @@ pub fn corpo_texto_para_modelo(
       ),
     ],
     4096,
-    pensamento_para_texto(modelo),
+    Some(pensamento_para_texto(modelo)),
   )
 }
 
@@ -121,7 +121,7 @@ fn gerar_resumo(
   extrair_texto_resposta(resp_body)
 }
 
-/// Corpo de sumarização de bloco de histórico: `maxOutputTokens: 400`,
+/// Corpo de sumarização de bloco de histórico: `maxOutputTokens: 1024`,
 /// `thinkingBudget: 512`.
 pub fn corpo_resumo_bloco(prompt: String) -> CorpoGemini {
   corpo_resumo_para_modelo(prompt, "gemini-3.5-flash-lite")
@@ -129,11 +129,12 @@ pub fn corpo_resumo_bloco(prompt: String) -> CorpoGemini {
 
 /// Corpo de sumarização de bloco calibrado pelo modelo (`gemini-4-*` usa
 /// `thinkingLevel: "low"`; demais usam `thinkingBudget: 512`).
+/// `maxOutputTokens: 1024` dá folga para thinking + resumo de ~400 tokens.
 pub fn corpo_resumo_para_modelo(prompt: String, modelo: String) -> CorpoGemini {
   montar_corpo(
     [#("contents", json.preprocessed_array([conteudo_json("user", prompt)]))],
-    400,
-    pensamento_para_texto(modelo),
+    1024,
+    Some(pensamento_para_texto(modelo)),
   )
 }
 
@@ -173,7 +174,7 @@ fn processar_inline(
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
-  let body = corpo_inline(dados, mime, prompt)
+  let body = corpo_inline_para_modelo(dados, mime, prompt, modelo)
   use resp_body <- result.try(post_gemini(
     api_key,
     prefixo_permitido,
@@ -188,6 +189,16 @@ pub fn corpo_inline(
   dados: BitArray,
   mime: String,
   prompt: String,
+) -> CorpoGemini {
+  corpo_inline_para_modelo(dados, mime, prompt, "gemini-3.5-flash-lite")
+}
+
+/// Corpo de mídia inline calibrado pelo modelo.
+pub fn corpo_inline_para_modelo(
+  dados: BitArray,
+  mime: String,
+  prompt: String,
+  modelo: String,
 ) -> CorpoGemini {
   // Gemini não aceita parâmetros de codec no MIME type (ex: "audio/ogg; codecs=opus").
   let mime = normalizar_mime(mime)
@@ -210,7 +221,7 @@ pub fn corpo_inline(
       #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
     ],
     2048,
-    SemPensamento,
+    pensamento_para_midia(modelo),
   )
 }
 
@@ -266,7 +277,7 @@ fn processar_video(
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
-  let body = corpo_video(uri, prompt)
+  let body = corpo_video_para_modelo(uri, prompt, modelo)
   use resp_body <- result.try(post_gemini(
     api_key,
     prefixo_permitido,
@@ -278,6 +289,15 @@ fn processar_video(
 
 /// Corpo de um vídeo já enviado à File API, com o prompt junto.
 pub fn corpo_video(uri: String, prompt: String) -> CorpoGemini {
+  corpo_video_para_modelo(uri, prompt, "gemini-3.5-flash-lite")
+}
+
+/// Corpo de vídeo calibrado pelo modelo.
+pub fn corpo_video_para_modelo(
+  uri: String,
+  prompt: String,
+  modelo: String,
+) -> CorpoGemini {
   let parts =
     json.preprocessed_array([
       json.object([#("text", json.string(prompt))]),
@@ -290,7 +310,7 @@ pub fn corpo_video(uri: String, prompt: String) -> CorpoGemini {
       #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
     ],
     4096,
-    SemPensamento,
+    pensamento_para_midia(modelo),
   )
 }
 
@@ -300,6 +320,21 @@ pub fn corpo_arquivo_com_system(
   uri: String,
   mime: String,
   prompt: String,
+) -> CorpoGemini {
+  corpo_arquivo_com_system_para_modelo(
+    uri,
+    mime,
+    prompt,
+    "gemini-3.5-flash-lite",
+  )
+}
+
+/// Corpo de arquivo da File API com `system_instruction` calibrado pelo modelo.
+pub fn corpo_arquivo_com_system_para_modelo(
+  uri: String,
+  mime: String,
+  prompt: String,
+  modelo: String,
 ) -> CorpoGemini {
   montar_corpo(
     [
@@ -337,7 +372,7 @@ pub fn corpo_arquivo_com_system(
       ),
     ],
     8192,
-    SemPensamento,
+    pensamento_para_midia(modelo),
   )
 }
 
@@ -389,25 +424,40 @@ fn pensamento_para_texto(modelo: String) -> ConfigPensamento {
   }
 }
 
+fn pensamento_para_midia(modelo: String) -> Option(ConfigPensamento) {
+  case
+    string.starts_with(modelo, "gemini-4-"),
+    string.starts_with(modelo, "gemini-2.5-pro")
+  {
+    True, _ -> Some(Nivel("low"))
+    _, True -> None
+    False, False -> Some(SemPensamento)
+  }
+}
+
 fn configuracao_geracao(
   max_output_tokens: Int,
-  pensamento: ConfigPensamento,
+  pensamento: Option(ConfigPensamento),
 ) -> json.Json {
-  let thinking = case pensamento {
-    SemPensamento -> json.object([#("thinkingBudget", json.int(0))])
-    Orcamento(n) -> json.object([#("thinkingBudget", json.int(n))])
-    Nivel(nivel) -> json.object([#("thinkingLevel", json.string(nivel))])
+  let campos_base = [#("maxOutputTokens", json.int(max_output_tokens))]
+  let campos = case pensamento {
+    None -> campos_base
+    Some(p) -> {
+      let thinking = case p {
+        SemPensamento -> json.object([#("thinkingBudget", json.int(0))])
+        Orcamento(n) -> json.object([#("thinkingBudget", json.int(n))])
+        Nivel(nivel) -> json.object([#("thinkingLevel", json.string(nivel))])
+      }
+      list.append(campos_base, [#("thinkingConfig", thinking)])
+    }
   }
-  json.object([
-    #("maxOutputTokens", json.int(max_output_tokens)),
-    #("thinkingConfig", thinking),
-  ])
+  json.object(campos)
 }
 
 fn montar_corpo(
   campos: List(#(String, json.Json)),
   max_output_tokens: Int,
-  pensamento: ConfigPensamento,
+  pensamento: Option(ConfigPensamento),
 ) -> CorpoGemini {
   json.object(
     list.append(campos, [
@@ -428,7 +478,7 @@ fn processar_arquivo_com_system(
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
-  let body = corpo_arquivo_com_system(uri, mime, prompt)
+  let body = corpo_arquivo_com_system_para_modelo(uri, mime, prompt, modelo)
 
   use resp_body <- result.try(post_gemini(
     api_key,

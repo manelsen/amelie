@@ -5,6 +5,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/string
 import gleeunit/should
 import shell/ia_resiliente
 
@@ -213,7 +214,7 @@ pub fn generation_config_por_tipo_de_chamada_test() {
   gemini_http.corpo_resumo_bloco("resuma este bloco")
   |> gemini_http.corpo_para_texto
   |> configuracao_de_geracao
-  |> should.equal(#(400, 512))
+  |> should.equal(#(1024, 512))
 }
 
 pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
@@ -241,5 +242,27 @@ pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
   let resumo_json =
     gemini_http.corpo_resumo_para_modelo("resuma", "gemini-4-hydrogen")
     |> gemini_http.corpo_para_texto
-  json.parse(resumo_json, decoder) |> should.equal(Ok(#(400, "low")))
+  json.parse(resumo_json, decoder) |> should.equal(Ok(#(1024, "low")))
+
+  // Mídia em gemini-4-hydrogen também usa thinkingLevel low.
+  let midia_h_json =
+    gemini_http.corpo_inline_para_modelo(
+      <<1, 2, 3>>,
+      "image/jpeg",
+      "prompt",
+      "gemini-4-hydrogen",
+    )
+    |> gemini_http.corpo_para_texto
+  json.parse(midia_h_json, decoder) |> should.equal(Ok(#(2048, "low")))
+
+  // Mídia em gemini-2.5-pro omite thinkingConfig (evita HTTP 400).
+  let midia_pro_json =
+    gemini_http.corpo_inline_para_modelo(
+      <<1, 2, 3>>,
+      "image/jpeg",
+      "prompt",
+      "gemini-2.5-pro",
+    )
+    |> gemini_http.corpo_para_texto
+  string.contains(midia_pro_json, "thinkingConfig") |> should.be_false
 }
