@@ -756,3 +756,66 @@ pub fn cota_diaria_ponderada_por_peso_test() {
     )
   d_amanha |> should.equal(Permitido)
 }
+
+pub fn strikes_de_conduta_escalam_em_24h_e_zeram_depois_test() {
+  let id = fixtures.id("conduta@c.us")
+  let t0 = 10_000_000
+
+  // 1ª recusa: aviso seco, sem quarentena.
+  let #(e1, d1) =
+    anti_spam.registrar_recusa_conteudo(novo_estado(), id, id, None, t0)
+  d1
+  |> should.equal(AvisoLimite("Desculpe, não posso descrever este conteúdo.", 1))
+  anti_spam.quarentena_ate_ms(e1, id) |> should.equal(0)
+
+  // 2ª recusa em 24h: pausa de 30m.
+  let #(e2, d2) =
+    anti_spam.registrar_recusa_conteudo(e1, id, id, None, t0 + 60_000)
+  d2 |> should.equal(AvisoLimite(anti_spam.aviso_conduta_strike2, 2))
+  anti_spam.quarentena_ate_ms(e2, id)
+  |> should.equal(t0 + 60_000 + anti_spam.pausa_conduta_strike2_ms)
+
+  // 3ª recusa em 24h: blackhole silencioso de 24h + alerta admin.
+  let #(e3, d3) =
+    anti_spam.registrar_recusa_conteudo(e2, id, id, None, t0 + 120_000)
+  case d3 {
+    Silenciado(Some(alerta)) -> string.contains(alerta, "24h") |> should.be_true
+    _ -> should.fail()
+  }
+  anti_spam.quarentena_ate_ms(e3, id)
+  |> should.equal(t0 + 120_000 + anti_spam.blackhole_conduta_strike3_ms)
+
+  // 4ª recusa: blackhole sem repetir alerta admin.
+  let #(_e4, d4) =
+    anti_spam.registrar_recusa_conteudo(e3, id, id, None, t0 + 180_000)
+  d4 |> should.equal(Silenciado(None))
+
+  // limpar_inativos preserva registro dentro da janela de 24h.
+  let e_limpo = anti_spam.limpar_inativos(e1, t0 + 3_700_000, 3_600_000)
+  anti_spam.quantidade_chats(e_limpo) |> should.equal(1)
+
+  // Após 24h a janela reinicia para 1º aviso seco.
+  let #(_, d_depois) =
+    anti_spam.registrar_recusa_conteudo(
+      e1,
+      id,
+      id,
+      None,
+      t0 + anti_spam.janela_conduta_ms + 1000,
+    )
+  d_depois
+  |> should.equal(AvisoLimite("Desculpe, não posso descrever este conteúdo.", 1))
+}
+
+pub fn admin_e_isento_de_strikes_de_conduta_test() {
+  let admin = fixtures.id("tg:999")
+  let #(_, d) =
+    anti_spam.registrar_recusa_conteudo(
+      novo_estado(),
+      admin,
+      admin,
+      Some(admin),
+      1000,
+    )
+  d |> should.equal(Permitido)
+}

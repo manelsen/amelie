@@ -331,14 +331,35 @@ fn processar_mensagem(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
       <> ": "
       <> erro.descricao(e),
   )
-  // Recusa de conteúdo não é erro para o usuário: ele recebe só a
-  // mensagem fixa de recusa.
-  let aviso = case erro.e_conteudo_recusado(e) {
-    True -> recusa_conteudo.mensagem_usuario
-    False -> aviso_erro_generico
+  // Recusa de conteúdo aciona strikes de conduta (24h):
+  // 1ª aviso seco, 2ª pausa 30m, 3ª+ blackhole silencioso 24h + alerta admin.
+  let _ = case erro.e_conteudo_recusado(e) {
+    True -> aplicar_strike_conduta(msg, portas)
+    False -> avisar(msg.chat_id, aviso_erro_generico, portas)
   }
-  let _ = avisar(msg.chat_id, aviso, portas)
   Error(e)
+}
+
+fn aplicar_strike_conduta(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
+  case
+    anti_spam.registrar_recusa(portas.anti_spam, msg.chat_id, msg.remetente)
+  {
+    core_anti_spam.AvisoLimite(motivo, nivel) -> {
+      let tel = core_anti_spam.extrair_telefone(msg.remetente)
+      portas.spammers.registrar(
+        msg.chat_id,
+        msg.remetente,
+        tel,
+        "Recusa de conteúdo",
+        nivel,
+      )
+      |> sistema.registrar_falha("Falha ao registrar incidente de conduta")
+      avisar(msg.chat_id, motivo, portas)
+    }
+    core_anti_spam.Silenciado(notificar_admin) ->
+      descartar_silenciado(notificar_admin, msg, portas)
+    _ -> avisar(msg.chat_id, recusa_conteudo.mensagem_usuario, portas)
+  }
 }
 
 fn tratar_interno(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {

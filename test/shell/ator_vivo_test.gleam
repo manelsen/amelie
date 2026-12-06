@@ -129,6 +129,7 @@ pub fn atores_nomeados_sem_dono_nao_geram_panic_test() {
       historico: portas_fake.historico_vazio(),
       video_contexto: portas_fake.video_contexto_noop(),
       metricas: met,
+      ao_recusar: fila_midia.recusa_padrao,
     )
   fila_midia.enfileirar(
     filas,

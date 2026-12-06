@@ -1,8 +1,10 @@
 // Ações sobre a conversa: histórico, resumo, mídia e modelo.
 
 import core/acessibilidade
+import core/anti_spam as core_anti_spam
 import core/privacidade
 import core/prompt/montador
+import core/recusa_conteudo
 import dominio/acao
 import dominio/config.{type Config}
 import dominio/erro.{type Erro}
@@ -16,9 +18,11 @@ import gleam/list
 import gleam/option
 import gleam/result
 import logging
+import shell/anti_spam
 import shell/despachante_ia
 import shell/fila_midia
-import shell/tratador/base.{type Portas, entregar, responder}
+import shell/sistema
+import shell/tratador/base.{type Portas, avisar, entregar, responder}
 import shell/tratador/respostas_ia
 
 const prompt_resumo =
@@ -70,8 +74,51 @@ pub fn enfileirar_midia(
       historico: portas.historico,
       video_contexto: portas.video_contexto,
       metricas: portas.metricas,
+      ao_recusar: fn(m) { registrar_recusa_midia(m, portas) },
     ),
   )
+}
+
+fn registrar_recusa_midia(
+  msg: Mensagem,
+  portas: Portas,
+) -> option.Option(String) {
+  case
+    anti_spam.registrar_recusa(portas.anti_spam, msg.chat_id, msg.remetente)
+  {
+    core_anti_spam.AvisoLimite(motivo, nivel) -> {
+      let tel = core_anti_spam.extrair_telefone(msg.remetente)
+      portas.spammers.registrar(
+        msg.chat_id,
+        msg.remetente,
+        tel,
+        "Recusa de conteúdo",
+        nivel,
+      )
+      |> sistema.registrar_falha("Falha ao registrar incidente de conduta")
+      option.Some(motivo)
+    }
+    core_anti_spam.Silenciado(notificar_admin) -> {
+      let tel = core_anti_spam.extrair_telefone(msg.remetente)
+      portas.spammers.registrar(
+        msg.chat_id,
+        msg.remetente,
+        tel,
+        "Quarentena / Blackhole",
+        3,
+      )
+      |> sistema.registrar_falha("Falha ao registrar incidente de conduta")
+      case notificar_admin, sistema.admin_chat_id() {
+        option.Some(alerta), option.Some(admin) -> {
+          let _ = avisar(admin, alerta, portas)
+          Nil
+        }
+        _, _ -> Nil
+      }
+      option.None
+    }
+    _ -> option.Some(recusa_conteudo.mensagem_usuario)
+  }
 }
 
 pub fn resumir_historico(

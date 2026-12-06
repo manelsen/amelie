@@ -49,7 +49,29 @@ fn contexto(
     historico:,
     video_contexto:,
     metricas: process.new_subject(),
+    ao_recusar: fila_midia.recusa_padrao,
   )
+}
+
+pub fn recusa_em_blackhole_nao_envia_resposta_nem_reacao_test() {
+  let envios = process.new_subject()
+  let assert Ok(filas) = fila_midia.iniciar_todas()
+  let msg = fixtures.mensagem_imagem()
+  let ctx =
+    fila_midia.Contexto(
+      ..contexto(
+        portas_fake.ia_erro(erro.conteudo_recusado("finishReason=SAFETY")),
+        portas_fake.mensageiro_capturar(envios),
+        portas_fake.historico_vazio(),
+        portas_fake.video_contexto_noop(),
+      ),
+      ao_recusar: fn(_) { None },
+    )
+
+  fila_midia.enfileirar(filas, msg.chat_id, msg, MidiaImagem, ctx)
+  |> should.be_ok
+
+  process.receive(envios, 200) |> should.be_error
 }
 
 pub fn imagem_com_legenda_entrega_e_grava_historico_test() {

@@ -65,7 +65,13 @@ pub type Contexto {
     historico: HistoricoPorta,
     video_contexto: VideoContextoPorta,
     metricas: Metricas,
+    ao_recusar: fn(Mensagem) -> Option(String),
   )
+}
+
+/// Callback padrão de recusa de conteúdo para testes e uso sem anti-spam.
+pub fn recusa_padrao(_msg: Mensagem) -> Option(String) {
+  Some(recusa_conteudo.mensagem_usuario)
 }
 
 pub opaque type MensagemFila {
@@ -284,21 +290,36 @@ fn avisar_falha(
   ctx: Contexto,
   e: Erro,
 ) -> Erro {
-  // Recusa de conteúdo não é falha: nada de "tente novamente", só a
-  // mensagem fixa de recusa.
-  let #(reacao, aviso) = case erro.e_conteudo_recusado(e) {
-    True -> #("🚫", recusa_conteudo.mensagem_usuario)
-    False -> #("⚠️", aviso_falha_midia)
+  // Recusa de conteúdo aciona strikes de conduta: Some(aviso) responde com 🚫,
+  // None indica blackhole silencioso (sem reação nem resposta ao usuário).
+  case erro.e_conteudo_recusado(e) {
+    True ->
+      case ctx.ao_recusar(msg) {
+        Some(aviso) -> {
+          reagir(msg, "🚫", ctx.mensageiro)
+          entrega_auditada.enviar(
+            chat_id,
+            transacao.RespostaTexto,
+            aviso,
+            ctx.mensageiro,
+            ctx.transacoes,
+          )
+          |> sistema.registrar_falha("Falha ao avisar recusa de mídia")
+        }
+        None -> Nil
+      }
+    False -> {
+      reagir(msg, "⚠️", ctx.mensageiro)
+      entrega_auditada.enviar(
+        chat_id,
+        transacao.RespostaTexto,
+        aviso_falha_midia,
+        ctx.mensageiro,
+        ctx.transacoes,
+      )
+      |> sistema.registrar_falha("Falha ao avisar erro de mídia")
+    }
   }
-  reagir(msg, reacao, ctx.mensageiro)
-  entrega_auditada.enviar(
-    chat_id,
-    transacao.RespostaTexto,
-    aviso,
-    ctx.mensageiro,
-    ctx.transacoes,
-  )
-  |> sistema.registrar_falha("Falha ao avisar erro de mídia")
   e
 }
 

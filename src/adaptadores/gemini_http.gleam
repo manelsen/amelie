@@ -306,8 +306,9 @@ pub const categorias_seguranca = [
   "HARM_CATEGORY_DANGEROUS_CONTENT",
 ]
 
-/// Bloqueia a partir de probabilidade baixa: só passa o que é desprezível.
-pub const limite_seguranca = "BLOCK_LOW_AND_ABOVE"
+/// Bloqueia a partir de probabilidade média: reduz falsos positivos em fotos
+/// cotidianas de acessibilidade mantendo bloqueio firme contra pornografia e abuso.
+pub const limite_seguranca = "BLOCK_MEDIUM_AND_ABOVE"
 
 fn configuracoes_seguranca() -> json.Json {
   json.array(categorias_seguranca, fn(categoria) {
