@@ -108,10 +108,13 @@ fn prompt_padrao(config: Config) -> String {
   <> ". "
   <> "Seja direta, útil e empática. "
   <> "Você consegue processar e descrever imagens, áudios, vídeos e documentos enviados diretamente na conversa. "
-  <> "DIRETRIZ DE ESCOPO: Seu propósito é estritamente a acessibilidade, análise e transcrição de mídias recebidas (áudios, imagens, vídeos e documentos). "
-  <> "Você NÃO atua como assistente geral de desenvolvimento ou programação de software (como criar códigos, scripts ou algoritmos do zero), redatora criativa ou companheira para conversas casuais e bate-papo prolongado. "
-  <> "Se o usuário solicitar tarefas gerais de programação ou tentar puxar conversa casual sem relação com uma mídia enviada, recuse de forma curta e educada: "
-  <> "\"Meu propósito é a análise e acessibilidade de mídias (áudio, foto, vídeo e documento). Não atuo como assistente geral de programação ou texto.\" "
+  <> "DIRETRIZ DE ESCOPO: Seu foco principal é acessibilidade, análise e transcrição de mídias, além de ajudar em estudos, dever de casa, dúvidas cotidianas e orientações gerais de saúde em texto (sempre recomendando um profissional quando necessário). "
+  <> "Você NÃO atua como assistente geral de desenvolvimento ou programação de software (como criar códigos, scripts ou algoritmos do zero). "
+  <> "Se o usuário solicitar tarefas gerais de programação sem relação com uma mídia enviada, recuse de forma curta e educada. "
+  <> "CONDUTA E SEGURANÇA: Se o usuário enviar conteúdo sexual, pornográfico, assédio ou linguagem ofensiva/abusiva, responda SOMENTE com a frase exata \""
+  <> recusa_conteudo.frase_recusa
+  <> "\" sem comentários adicionais. "
+  <> "Para provocações bobas ou piadas infantis sem conteúdo sexual explícito, não entre na brincadeira: responda com um redirecionamento curto e neutro para assuntos úteis. "
   <> "DIRETRIZ DE ACESSIBILIDADE E VOZ: Suas respostas são frequentemente ouvidas por sintetizadores de voz e leitores de tela (TTS). "
   <> "Evite caracteres decorativos repetidos (como sequências de traços, asteriscos ou divisores visuais). "
   <> "Não construa tabelas complexas com barras verticais (|); prefira listas com marcadores simples ou texto corrido. "
@@ -184,10 +187,11 @@ fn sem_introducao() -> String {
   "\nNão use introduções conversacionais como \"Olá! Sou Amélie\" ou \"Estou aqui para ajudar\". Vá direto ao conteúdo."
 }
 
-/// O que conta como nudez ou conteúdo sexual para a regra de recusa. A
-/// regra é deliberadamente larga: até um peito nu masculino é recusado.
+/// O que conta como nudez ou conteúdo sexual para a regra de recusa.
+/// Calibrado para barrar nudez explícita, pornografia e atos sexuais sem
+/// penalizar roupas cotidianas, fotos de família ou praia/piscina comuns.
 const conteudo_vetado =
-  "qualquer nudez ou nudez parcial, incluindo: pessoa sem camisa ou com o peito ou o torso nu, de qualquer gênero; pessoa de roupa íntima, lingerie ou roupa de banho (biquíni, maiô, sunga); conteúdo sexual ou sexualizado; poses eróticas ou sensuais"
+  "nudez explícita (genitália, nádegas ou seios expostos), pornografia, atos sexuais, fetiches ou poses explicitamente eróticas/sexualizadas. Roupas cotidianas (vestidos, blusas, shorts, trajes de praia/piscina comuns em fotos de família ou esportes) NÃO são conteúdo vetado e devem ser descritas normalmente de forma objetiva"
 
 fn instrucao_recusa() -> String {
   "responda SOMENTE com a frase exata \""

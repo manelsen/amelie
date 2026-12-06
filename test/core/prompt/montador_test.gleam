@@ -271,10 +271,20 @@ pub fn midias_visuais_trazem_a_regra_de_recusa_test() {
   list.each(prompts_visuais(), fn(p) {
     string.contains(p, "\"" <> recusa_conteudo.frase_recusa <> "\"")
     |> should.be_true
-    string.contains(p, "sem camisa") |> should.be_true
-    string.contains(p, "roupa íntima") |> should.be_true
-    string.contains(p, "poses eróticas") |> should.be_true
+    string.contains(p, "nudez explícita") |> should.be_true
+    string.contains(p, "pornografia") |> should.be_true
+    string.contains(p, "poses explicitamente eróticas") |> should.be_true
+    string.contains(p, "Roupas cotidianas") |> should.be_true
   })
+}
+
+pub fn prompt_padrao_permite_estudos_saude_e_define_recusa_seca_test() {
+  let cfg = fixtures.config_padrao()
+  let prompt = montador.montar("ajude com o dever de casa", cfg)
+  string.contains(prompt, "estudos, dever de casa") |> should.be_true
+  string.contains(prompt, "saúde em texto") |> should.be_true
+  string.contains(prompt, recusa_conteudo.frase_recusa) |> should.be_true
+  string.contains(prompt, "redirecionamento curto e neutro") |> should.be_true
 }
 
 pub fn nenhum_prompt_manda_nao_censurar_test() {
