@@ -209,4 +209,9 @@ pub fn generation_config_por_tipo_de_chamada_test() {
   |> gemini_http.corpo_para_texto
   |> configuracao_de_geracao
   |> should.equal(#(8192, 0))
+
+  gemini_http.corpo_resumo_bloco("resuma este bloco")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao
+  |> should.equal(#(400, 512))
 }

@@ -102,6 +102,7 @@ pub fn mensageiro_erro(e: Erro) -> MensageiroPorta {
 pub fn ia_ok(resposta: String) -> IAPorta {
   IAPorta(
     gerar_texto: fn(_, _, _) { Ok(resposta) },
+    gerar_resumo: fn(_, _) { Ok(resposta) },
     processar_imagem: fn(_, _, _, _) { Ok(resposta) },
     processar_audio: fn(_, _, _, _) { Ok(resposta) },
     processar_video: fn(_, _, _) { Ok(resposta) },
@@ -115,6 +116,7 @@ pub fn ia_ok(resposta: String) -> IAPorta {
 pub fn ia_erro(e: Erro) -> IAPorta {
   IAPorta(
     gerar_texto: fn(_, _, _) { Error(e) },
+    gerar_resumo: fn(_, _) { Error(e) },
     processar_imagem: fn(_, _, _, _) { Error(e) },
     processar_audio: fn(_, _, _, _) { Error(e) },
     processar_video: fn(_, _, _) { Error(e) },
@@ -130,6 +132,10 @@ pub fn ia_capturar_prompt(ref: process.Subject(String)) -> IAPorta {
     gerar_texto: fn(prompt, _, _) {
       process.send(ref, prompt)
       Ok("resposta fake")
+    },
+    gerar_resumo: fn(prompt, _) {
+      process.send(ref, prompt)
+      Ok("resumo fake")
     },
     processar_imagem: fn(_, _, prompt, _) {
       process.send(ref, prompt)
@@ -206,6 +212,10 @@ pub fn historico_com(turnos: List(Turno)) -> HistoricoPorta {
     obter: fn(_) { Ok(turnos) },
     adicionar: fn(_, _) { Ok(Nil) },
     limpar: fn(_) { Ok(Nil) },
+    obter_blocos: fn(_) { Ok([]) },
+    salvar_bloco: fn(_, _, _, _) { Ok(Nil) },
+    buscar_blocos: fn(_, _, _) { Ok([]) },
+    obter_turnos_abertos: fn(_) { Ok([]) },
   )
 }
 
@@ -214,6 +224,10 @@ pub fn historico_erro(e: Erro) -> HistoricoPorta {
     obter: fn(_) { Error(e) },
     adicionar: fn(_, _) { Error(e) },
     limpar: fn(_) { Error(e) },
+    obter_blocos: fn(_) { Error(e) },
+    salvar_bloco: fn(_, _, _, _) { Error(e) },
+    buscar_blocos: fn(_, _, _) { Error(e) },
+    obter_turnos_abertos: fn(_) { Error(e) },
   )
 }
 
@@ -228,6 +242,10 @@ pub fn historico_capturar_limpezas(
       process.send(ref, chat_id)
       Ok(Nil)
     },
+    obter_blocos: fn(_) { Ok([]) },
+    salvar_bloco: fn(_, _, _, _) { Ok(Nil) },
+    buscar_blocos: fn(_, _, _) { Ok([]) },
+    obter_turnos_abertos: fn(_) { Ok([]) },
   )
 }
 

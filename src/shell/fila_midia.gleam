@@ -36,6 +36,7 @@ import shell/arquivos_temporarios
 import shell/ator_vivo
 import shell/entrega_auditada
 import shell/metricas.{type Metricas}
+import shell/selador_bloco
 import shell/sistema
 import shell/tarefa_isolada
 
@@ -451,6 +452,9 @@ fn entregar(
     TurnoAssistente(resposta_sanitizada),
   ])
   |> sistema.registrar_falha("Falha ao gravar mídia e resposta no histórico")
+  selador_bloco.selar_se_necessario(chat_id, ctx.historico, fn(p) {
+    ctx.ia.gerar_resumo(p, ctx.cfg.modelo)
+  })
   entrega_auditada.entregar_para_mensagem(
     chat_id,
     transacao.DescricaoMidia(tipo),

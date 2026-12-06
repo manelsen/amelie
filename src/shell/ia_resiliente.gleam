@@ -46,6 +46,14 @@ pub fn envolver_com_espera(
           }
       }
     },
+    gerar_resumo: fn(prompt, modelo) {
+      com_novas_tentativas(
+        fn() { porta.gerar_resumo(prompt, modelo) },
+        cb,
+        espera_base_ms,
+        1,
+      )
+    },
     processar_imagem: fn(dados, mime, prompt, modelo) {
       com_novas_tentativas(
         fn() { porta.processar_imagem(dados, mime, prompt, modelo) },

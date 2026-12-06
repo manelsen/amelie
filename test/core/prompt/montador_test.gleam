@@ -369,3 +369,70 @@ pub fn historico_para_ia_respeita_orcamento_de_caracteres_test() {
     _ -> should.fail()
   }
 }
+
+// ---------------------------------------------------------------------------
+// Blocos imutáveis de histórico e FTS5 na cauda (E3-02)
+// ---------------------------------------------------------------------------
+
+pub fn deve_selar_bloco_por_turnos_ou_caracteres_test() {
+  montador.deve_selar_bloco(turnos(4)) |> should.be_false
+  // 5 pares = 10 turnos
+  montador.deve_selar_bloco(turnos(5)) |> should.be_true
+  // 2 turnos mas > 12_000 chars
+  montador.deve_selar_bloco([
+    mensagem.TurnoUsuario(string.repeat("a", 6001)),
+    mensagem.TurnoAssistente(string.repeat("b", 6000)),
+  ])
+  |> should.be_true
+}
+
+pub fn montar_resumo_bloco_inclui_conversa_test() {
+  let prompt =
+    montador.montar_resumo_bloco([
+      mensagem.TurnoUsuario("Vamos revisar frações."),
+      mensagem.TurnoAssistente("Combinado."),
+    ])
+  string.contains(prompt, "400 tokens") |> should.be_true
+  string.contains(prompt, "Usuário: Vamos revisar frações.") |> should.be_true
+}
+
+pub fn historico_com_blocos_mantem_prefixo_estavel_e_fts_na_cauda_test() {
+  let bloco = fn(i) {
+    mensagem.BlocoResumo(
+      id: i,
+      indice_bloco: i,
+      turno_inicio_id: i * 10 - 9,
+      turno_fim_id: i * 10,
+      resumo: "Resumo do bloco " <> int.to_string(i),
+      criado_em: 1000 + i,
+    )
+  }
+  let recentes = [bloco(1), bloco(2), bloco(3), bloco(4), bloco(5)]
+  let abertos = [mensagem.TurnoUsuario("pergunta aberta")]
+  // Bloco 5 já está no prefixo (deve ser deduplicado); bloco 1 é antigo e vai na cauda.
+  let fts = [bloco(5), bloco(1)]
+
+  let resultado = montador.historico_com_blocos(recentes, abertos, fts, 50)
+
+  // Prefixo começa pelo bloco 2 (últimos 4: 2, 3, 4, 5).
+  case resultado {
+    [mensagem.TurnoUsuario(primeiro), ..] ->
+      string.contains(primeiro, "[Memória · Bloco 2]") |> should.be_true
+    _ -> should.fail()
+  }
+  // Cauda termina com o bloco 1 recuperado via FTS5 (sem duplicar bloco 5).
+  let textos =
+    list.map(resultado, fn(t) {
+      case t {
+        mensagem.TurnoUsuario(s) | mensagem.TurnoAssistente(s) -> s
+      }
+    })
+  list.any(textos, fn(s) {
+    string.contains(s, "[Memória recuperada · Bloco 1]")
+  })
+  |> should.be_true
+  list.any(textos, fn(s) {
+    string.contains(s, "[Memória recuperada · Bloco 5]")
+  })
+  |> should.be_false
+}

@@ -32,6 +32,18 @@ pub type Turno {
   TurnoAssistente(conteudo: String)
 }
 
+/// Bloco imutável de resumo de histórico (selado assincronamente).
+pub type BlocoResumo {
+  BlocoResumo(
+    id: Int,
+    indice_bloco: Int,
+    turno_inicio_id: Int,
+    turno_fim_id: Int,
+    resumo: String,
+    criado_em: Int,
+  )
+}
+
 pub fn e_comando(msg: Mensagem) -> Bool {
   case msg.corpo {
     Comando(..) -> True

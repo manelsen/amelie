@@ -2,7 +2,9 @@
 
 import core/recusa_conteudo
 import dominio/config.{type Config, Curto, Longo}
-import dominio/mensagem.{type Turno, TurnoAssistente, TurnoUsuario}
+import dominio/mensagem.{
+  type BlocoResumo, type Turno, TurnoAssistente, TurnoUsuario,
+}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -19,6 +21,18 @@ pub const max_chars_texto_usuario = 4000
 
 /// Orçamento máximo de caracteres do histórico enviado em uma chamada à IA.
 pub const max_chars_historico = 16_000
+
+/// Limiar de turnos abertos para disparar a selagem de um novo bloco imutável.
+pub const limiar_turnos_bloco = 10
+
+/// Limiar de caracteres acumulados nos turnos abertos para selar um bloco.
+pub const limiar_chars_bloco = 12_000
+
+/// Quantidade máxima de blocos imutáveis recentes fixados no prefixo estável.
+pub const max_blocos_recentes_prefixo = 4
+
+/// Quantidade máxima de blocos antigos recuperados via FTS5 anexados na cauda.
+pub const max_blocos_fts_cauda = 2
 
 /// Trunca `texto` para no máximo `limite` caracteres (preserva se já couber).
 pub fn truncar(texto: String, limite: Int) -> String {
@@ -74,6 +88,78 @@ fn recortar_por_orcamento(turnos: List(Turno), limite: Int) -> List(Turno) {
 fn tamanho_turno(turno: Turno) -> Int {
   case turno {
     TurnoUsuario(c) | TurnoAssistente(c) -> string.length(c)
+  }
+}
+
+/// Indica se os turnos abertos atingiram o limiar para selar um bloco imutável
+/// (`>= 10` turnos ou `>= 12_000` caracteres).
+pub fn deve_selar_bloco(turnos_abertos: List(Turno)) -> Bool {
+  let total_chars =
+    list.fold(turnos_abertos, 0, fn(acc, t) { acc + tamanho_turno(t) })
+  list.length(turnos_abertos) >= limiar_turnos_bloco
+  || total_chars >= limiar_chars_bloco
+}
+
+/// Prompt determinístico para resumir um bloco de histórico preservando fatos,
+/// entidades, decisões, mídias descritas e pendências em até ~400 tokens.
+pub fn montar_resumo_bloco(turnos: List(Turno)) -> String {
+  "Resuma este bloco de conversa de forma objetiva e densa (máximo 400 tokens), sem saudações ou preâmbulo. "
+  <> "Preserve fatos importantes, nomes/entidades, decisões tomadas, resumos essenciais de mídias analisadas e tarefas pendentes:\n\n"
+  <> formatar_conversa(turnos)
+}
+
+/// Monta o histórico para a IA preservando prefixo estável para implicit prefix
+/// caching: últimos 4 blocos imutáveis no início, turnos abertos no meio e
+/// top-2 blocos antigos recuperados via FTS5 na cauda (sem duplicar o prefixo).
+pub fn historico_com_blocos(
+  blocos_recentes: List(BlocoResumo),
+  turnos_abertos: List(Turno),
+  blocos_relevantes_fts: List(BlocoResumo),
+  max_turnos: Int,
+) -> List(Turno) {
+  case blocos_recentes, blocos_relevantes_fts {
+    [], [] -> historico_para_ia(turnos_abertos, max_turnos)
+    _, _ -> {
+      let total_blocos = list.length(blocos_recentes)
+      let prefixo_blocos =
+        list.drop(
+          blocos_recentes,
+          int.max(0, total_blocos - max_blocos_recentes_prefixo),
+        )
+      let ids_prefixo = list.map(prefixo_blocos, fn(b) { b.id })
+      let cauda_blocos =
+        blocos_relevantes_fts
+        |> list.filter(fn(b) { !list.contains(ids_prefixo, b.id) })
+        |> list.take(max_blocos_fts_cauda)
+
+      let turnos_prefixo =
+        list.flat_map(prefixo_blocos, fn(b) {
+          [
+            TurnoUsuario(
+              "[Memória · Bloco "
+              <> int.to_string(b.indice_bloco)
+              <> "]\n"
+              <> b.resumo,
+            ),
+            TurnoAssistente("Contexto registrado."),
+          ]
+        })
+      let turnos_meio = historico_para_ia(turnos_abertos, max_turnos)
+      let turnos_cauda =
+        list.flat_map(cauda_blocos, fn(b) {
+          [
+            TurnoUsuario(
+              "[Memória recuperada · Bloco "
+              <> int.to_string(b.indice_bloco)
+              <> "]\n"
+              <> b.resumo,
+            ),
+            TurnoAssistente("Contexto recuperado considerado."),
+          ]
+        })
+
+      list.flatten([turnos_prefixo, turnos_meio, turnos_cauda])
+    }
   }
 }
 
