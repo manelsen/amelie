@@ -94,8 +94,10 @@ type Bridge struct {
 	// geracaoVolta numera cada whatsapp_up enfileirado (sob eventosMu). Só
 	// a falha do aviso mais recente religa a pendência: um aviso antigo que
 	// desiste depois de outro já ter saído geraria uma volta duplicada.
-	geracaoVolta uint64
-	eventos      chan eventoGleam
+	geracaoVolta    uint64
+	eventos         chan eventoGleam
+	pacer           *outboundPacer
+	skipHistorySync atomic.Bool
 }
 
 func NewBridge(cfg Config) (*Bridge, error) {
@@ -121,6 +123,7 @@ func NewBridge(cfg Config) (*Bridge, error) {
 		pendingMediaRetries: make(map[string]mediaRetryPending),
 		mediaRetryAttempts:  make(map[string]int),
 		groupLeaves:         newLeaveAttempts(),
+		pacer:               newOutboundPacer(cfg.OutboundMinInterval, cfg.OutboundMaxJitter, cfg.OutboundComposingDelay),
 	}
 	b.avisoQuedaPendente.Store(true)
 

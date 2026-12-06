@@ -65,6 +65,34 @@ func (b *Bridge) handleSend(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if b.pacer != nil {
+		if err := b.pacer.waitTurn(r.Context()); err != nil {
+			writeAPIError(w, http.StatusRequestTimeout, APIError{
+				Code:    "send_cancelled",
+				Message: "envio cancelado enquanto aguardava cadência",
+			})
+			return
+		}
+	}
+
+	if c := b.wa(); c != nil {
+		if req.QuotedMessageID != "" && req.QuotedSender != "" {
+			if senderJID, parseErr := types.ParseJID(req.QuotedSender); parseErr == nil {
+				_ = c.MarkRead(r.Context(), []types.MessageID{req.QuotedMessageID}, time.Now(), jid, senderJID)
+			}
+		}
+		_ = c.SendChatPresence(r.Context(), jid, types.ChatPresenceComposing, types.ChatPresenceMediaText)
+		if b.pacer != nil {
+			if err := b.pacer.sleepComposing(r.Context()); err != nil {
+				writeAPIError(w, http.StatusRequestTimeout, APIError{
+					Code:    "send_cancelled",
+					Message: "envio cancelado durante sinal de digitação",
+				})
+				return
+			}
+		}
+	}
+
 	_, err = b.sendMessageWithRetry(jid, msg)
 	if err != nil {
 		log.Printf("Erro ao enviar mensagem: %v\n", err)
@@ -140,6 +168,16 @@ func (b *Bridge) handleReact(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
+	if b.pacer != nil {
+		if err := b.pacer.waitTurn(r.Context()); err != nil {
+			writeAPIError(w, http.StatusRequestTimeout, APIError{
+				Code:    "react_cancelled",
+				Message: "reação cancelada enquanto aguardava cadência",
+			})
+			return
+		}
+	}
+
 	_, err = b.sendMessageWithRetry(chatJID, msg)
 	if err != nil {
 		log.Printf("Erro ao enviar reação: %v\n", err)
@@ -175,9 +213,14 @@ func (b *Bridge) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		})
 		return
 	}
+	phone := ""
+	if c := b.wa(); c != nil && c.Store != nil && c.Store.ID != nil {
+		phone = c.Store.ID.User
+	}
 	writeJSON(w, http.StatusOK, HealthResponse{
 		Status:   "ok",
 		LoggedIn: true,
+		Phone:    phone,
 	})
 }
 

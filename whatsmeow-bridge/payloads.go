@@ -46,6 +46,7 @@ type ErrorResponse struct {
 type HealthResponse struct {
 	Status   string `json:"status"`
 	LoggedIn bool   `json:"logged_in"`
+	Phone    string `json:"phone,omitempty"`
 	*APIError
 }
 

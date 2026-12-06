@@ -14,8 +14,9 @@ pub const timeout_saude_ms = 5000
 /// Chamadas leves (reações, sinais de digitação, polling rápido de status).
 pub const timeout_curto_ms = 10_000
 
-/// Envios normais de mensagens, fetch de páginas e download de mídia.
-pub const timeout_envio_ms = 20_000
+/// Envios normais de mensagens (com folga para o pacer anti-ban da ponte),
+/// fetch de páginas e download de mídia.
+pub const timeout_envio_ms = 90_000
 
 /// Long polling `getUpdates` do Telegram (usa timeout=25s na query string).
 pub const timeout_polling_telegram_ms = 35_000
