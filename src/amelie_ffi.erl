@@ -8,7 +8,8 @@
          write_private_media/1, limpar_midias_antigas/1,
          delete_file/1, ensure_applications_started/0,
          criar_vagas/1, reservar_vaga/1, liberar_vaga/1, criar_e_monitorar/1,
-         criar_ligado_e_monitorar/1, sair_falha_tarefa/0]).
+         criar_ligado_e_monitorar/1, sair_falha_tarefa/0,
+         adquirir_trava/1, liberar_trava/1]).
 
 %% Retorna timestamp atual em milissegundos.
 now_ms() ->
@@ -297,3 +298,60 @@ criar_ligado_e_monitorar(Fun) ->
 %% Encerra o processo guardião com motivo controlado quando a tarefa falha.
 sair_falha_tarefa() ->
     erlang:exit(falha_tarefa).
+
+%% Trava leve por chave em ETS nomeado (`amelie_locks`) mantido por um processo
+%% dono permanente para não desaparecer quando workers efêmeros terminam.
+%% Se o processo dono de uma trava morreu anormalmente, a entrada órfã é removida.
+adquirir_trava(Chave) when is_binary(Chave) ->
+    garantir_tabela_travas(),
+    case ets:insert_new(amelie_locks, {Chave, self()}) of
+        true -> true;
+        false ->
+            case ets:lookup(amelie_locks, Chave) of
+                [{Chave, Pid}] ->
+                    case is_process_alive(Pid) of
+                        true -> false;
+                        false ->
+                            _ = ets:delete_object(amelie_locks, {Chave, Pid}),
+                            ets:insert_new(amelie_locks, {Chave, self()})
+                    end;
+                [] ->
+                    ets:insert_new(amelie_locks, {Chave, self()})
+            end
+    end.
+
+liberar_trava(Chave) when is_binary(Chave) ->
+    case ets:whereis(amelie_locks) of
+        undefined -> nil;
+        _ ->
+            ets:delete(amelie_locks, Chave),
+            nil
+    end.
+
+garantir_tabela_travas() ->
+    case ets:whereis(amelie_locks) of
+        undefined ->
+            Self = self(),
+            Ref = make_ref(),
+            spawn(fun() ->
+                case try register(amelie_locks_owner, self()) of true -> ok catch error:badarg -> ja_existe end of
+                    ok ->
+                        _ = ets:new(amelie_locks, [named_table, public, set, {write_concurrency, true}]),
+                        Self ! {Ref, ok},
+                        dono_travas_loop();
+                    ja_existe ->
+                        Self ! {Ref, ok}
+                end
+            end),
+            receive {Ref, ok} -> ok after 1000 -> ok end,
+            case ets:whereis(amelie_locks) of
+                undefined -> garantir_tabela_travas();
+                _ -> ok
+            end;
+        _ -> ok
+    end.
+
+dono_travas_loop() ->
+    receive
+        _ -> dono_travas_loop()
+    end.

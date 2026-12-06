@@ -74,12 +74,12 @@ fn recortar_por_orcamento(turnos: List(Turno), limite: Int) -> List(Turno) {
   let #(mantidos, _) =
     turnos
     |> list.reverse
-    |> list.fold(#([], 0), fn(acc, turno) {
+    |> list.fold_until(#([], 0), fn(acc, turno) {
       let #(lista, usados) = acc
       let tam = tamanho_turno(turno)
       case usados + tam <= limite {
-        True -> #([turno, ..lista], usados + tam)
-        False -> acc
+        True -> list.Continue(#([turno, ..lista], usados + tam))
+        False -> list.Stop(acc)
       }
     })
   mantidos

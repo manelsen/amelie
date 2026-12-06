@@ -3,7 +3,6 @@
 // Supervisonado sob arvore_supervisao.gleam com auto-recuperação.
 
 import core/anti_spam
-import core/recusa_conteudo
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Conteudo}
 import gleam/erlang/process.{type Subject}
@@ -36,6 +35,7 @@ pub type MensagemAntiSpam {
   VerificarAtrasada(
     chat_id: IdChat,
     remetente: IdChat,
+    peso: Float,
     agora_ms: Int,
     resposta: Subject(anti_spam.DecisaoAntiSpam),
   )
@@ -122,13 +122,14 @@ fn tratar(
       actor.continue(Estado(..estado, dados: novos_dados))
     }
 
-    VerificarAtrasada(chat_id, remetente, agora_ms, resposta) -> {
+    VerificarAtrasada(chat_id, remetente, peso, agora_ms, resposta) -> {
       let #(novos_dados, decisao) =
-        anti_spam.avaliar_atrasada(
+        anti_spam.avaliar_atrasada_com_peso(
           estado.dados,
           chat_id,
           remetente,
           estado.admin_chat_id,
+          peso,
           agora_ms,
         )
       process.send(resposta, decisao)
@@ -206,10 +207,12 @@ pub fn verificar_atrasada(
   actor: AntiSpam,
   chat_id: IdChat,
   remetente: IdChat,
+  corpo: Conteudo,
 ) -> anti_spam.DecisaoAntiSpam {
+  let peso = anti_spam.peso_mensagem(corpo)
   let agora = sistema.agora_ms()
   chamar(actor, fn(resposta) {
-    VerificarAtrasada(chat_id, remetente, agora, resposta)
+    VerificarAtrasada(chat_id, remetente, peso, agora, resposta)
   })
   |> decisao_ou_permitir("verificar_atrasada")
 }
@@ -246,7 +249,7 @@ pub fn registrar_recusa(
     RegistrarRecusa(chat_id, remetente, agora, resposta)
   })
   |> registrar_sem_resposta("registrar_recusa")
-  |> result.unwrap(anti_spam.AvisoLimite(recusa_conteudo.mensagem_usuario, 1))
+  |> result.unwrap(anti_spam.Permitido)
 }
 
 /// Quantos chats estão silenciados agora. `Error(Nil)` se o ator não

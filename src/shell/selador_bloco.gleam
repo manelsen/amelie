@@ -22,26 +22,33 @@ pub fn selar_se_necessario(
   historico: HistoricoPorta,
   gerar_resumo: fn(String) -> Result(String, Erro),
 ) -> Nil {
+  let chave = "selar:" <> id_chat.para_texto(chat_id)
   sistema.disparar(fn() {
-    let desfecho =
-      tarefa_isolada.executar(
-        fn() {
-          selar_agora(chat_id, historico, gerar_resumo)
-          |> sistema.registrar_falha(
-            "Falha ao selar bloco de histórico para "
-            <> privacidade.mascarar(chat_id),
+    case sistema.adquirir_trava(chave) {
+      False -> Nil
+      True -> {
+        let desfecho =
+          tarefa_isolada.executar(
+            fn() {
+              selar_agora(chat_id, historico, gerar_resumo)
+              |> sistema.registrar_falha(
+                "Falha ao selar bloco de histórico para "
+                <> privacidade.mascarar(chat_id),
+              )
+            },
+            timeout_selagem_ms,
           )
-        },
-        timeout_selagem_ms,
-      )
-    case desfecho {
-      tarefa_isolada.Terminou -> Nil
-      tarefa_isolada.Quebrou | tarefa_isolada.Estourou ->
-        logging.log(
-          logging.Warning,
-          "SeladorBloco: tarefa interrompida para "
-            <> privacidade.mascarar(chat_id),
-        )
+        sistema.liberar_trava(chave)
+        case desfecho {
+          tarefa_isolada.Terminou -> Nil
+          tarefa_isolada.Quebrou | tarefa_isolada.Estourou ->
+            logging.log(
+              logging.Warning,
+              "SeladorBloco: tarefa interrompida para "
+                <> privacidade.mascarar(chat_id),
+            )
+        }
+      }
     }
   })
 }

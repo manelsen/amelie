@@ -73,6 +73,14 @@ pub fn reservar_vaga(vagas: Vagas) -> Bool
 @external(erlang, "amelie_ffi", "liberar_vaga")
 pub fn liberar_vaga(vagas: Vagas) -> Nil
 
+/// Adquire trava exclusiva em memória para `chave` (retorna `False` se já ocupada).
+@external(erlang, "amelie_ffi", "adquirir_trava")
+pub fn adquirir_trava(chave: String) -> Bool
+
+/// Libera a trava associada a `chave`.
+@external(erlang, "amelie_ffi", "liberar_trava")
+pub fn liberar_trava(chave: String) -> Nil
+
 pub fn disparar(tarefa: fn() -> a) -> Nil {
   process.spawn_unlinked(tarefa)
   Nil
