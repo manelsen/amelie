@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -107,4 +108,29 @@ func TestHandleHistorySyncSkipsWhenFlagged(t *testing.T) {
 	bridge.skipHistorySync.Store(true)
 	// Não deve entrar em panic mesmo com cliente nil quando skipHistorySync está ativo.
 	bridge.handleHistorySync(&events.HistorySync{})
+}
+
+func TestCheckConnectedPhoneResetsSkipOnSameChipReconnect(t *testing.T) {
+	bridge := &Bridge{
+		cfg: Config{DBPath: filepath.Join(t.TempDir(), "session.db")},
+	}
+	if err := bridge.initQueueDB(); err != nil {
+		t.Fatalf("initQueueDB falhou: %v", err)
+	}
+	defer bridge.queueDB.Close()
+
+	bridge.checkConnectedPhone("5511999990001")
+	if bridge.skipHistorySync.Load() {
+		t.Fatal("primeira conexão não deveria ativar skipHistorySync")
+	}
+
+	bridge.checkConnectedPhone("5511999990002")
+	if !bridge.skipHistorySync.Load() {
+		t.Fatal("troca de chip deveria ativar skipHistorySync")
+	}
+
+	bridge.checkConnectedPhone("5511999990002")
+	if bridge.skipHistorySync.Load() {
+		t.Fatal("reconexão no mesmo chip deveria resetar skipHistorySync")
+	}
 }

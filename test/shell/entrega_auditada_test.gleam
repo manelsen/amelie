@@ -13,6 +13,7 @@ import helpers/portas_fake
 import portas/mensageiro_porta.{type MensageiroPorta, MensageiroPorta}
 import portas/transacao_porta.{type TransacaoPorta, TransacaoPorta}
 import shell/entrega_auditada
+import shell/sistema
 
 fn mensageiro_ok() -> MensageiroPorta {
   MensageiroPorta(
@@ -424,4 +425,38 @@ pub fn parte_que_nao_vai_chegar_descarta_as_seguintes_test() {
     Falhou(102, 0),
     Status(102, transacao.Descartada),
   ])
+}
+
+pub fn entrega_whatsapp_carimba_telefone_real_da_sessao_test() {
+  let remetentes = process.new_subject()
+  let transacoes =
+    TransacaoPorta(
+      ..portas_fake.transacao_noop(),
+      registrar: fn(tx: transacao.Transacao) {
+        process.send(remetentes, tx.remetente)
+        Ok(transacao.Transacao(..tx, id: Some(1)))
+      },
+    )
+
+  sistema.definir_telefone_sessao("5511999990002")
+  entrega_auditada.enviar(
+    fixtures.id("5511900000001@c.us"),
+    transacao.RespostaTexto,
+    "oi",
+    mensageiro_ok(),
+    transacoes,
+  )
+  |> should.be_ok
+  process.receive(remetentes, 100) |> should.equal(Ok("5511999990002"))
+
+  sistema.limpar_telefone_sessao()
+  entrega_auditada.enviar(
+    fixtures.id("5511900000001@c.us"),
+    transacao.RespostaTexto,
+    "oi sem sessao",
+    mensageiro_ok(),
+    transacoes,
+  )
+  |> should.be_ok
+  process.receive(remetentes, 100) |> should.equal(Ok("amelie"))
 }

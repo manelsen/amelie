@@ -9,7 +9,9 @@
          delete_file/1, ensure_applications_started/0,
          criar_vagas/1, reservar_vaga/1, liberar_vaga/1, criar_e_monitorar/1,
          criar_ligado_e_monitorar/1, sair_falha_tarefa/0,
-         adquirir_trava/1, liberar_trava/1]).
+         adquirir_trava/1, liberar_trava/1,
+         definir_telefone_sessao/1, limpar_telefone_sessao/0,
+         obter_telefone_sessao/0]).
 
 %% Retorna timestamp atual em milissegundos.
 now_ms() ->
@@ -354,4 +356,22 @@ garantir_tabela_travas() ->
 dono_travas_loop() ->
     receive
         _ -> dono_travas_loop()
+    end.
+
+%% Telefone efetivamente logado na ponte WhatsApp (reportado por /health).
+definir_telefone_sessao(<<>>) ->
+    limpar_telefone_sessao();
+definir_telefone_sessao(Tel) when is_binary(Tel) ->
+    persistent_term:put({amelie, telefone_sessao}, Tel),
+    nil.
+
+limpar_telefone_sessao() ->
+    _ = persistent_term:erase({amelie, telefone_sessao}),
+    nil.
+
+obter_telefone_sessao() ->
+    case persistent_term:get({amelie, telefone_sessao}, undefined) of
+        undefined -> none;
+        <<>> -> none;
+        Tel -> {some, Tel}
     end.

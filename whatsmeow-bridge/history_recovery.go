@@ -32,11 +32,14 @@ var historyRecoveryDelay = 5 * time.Second
 
 func (b *Bridge) handleConnectedChipCheck() {
 	c := b.wa()
-	if c == nil || c.Store == nil || c.Store.ID == nil || b.queueDB == nil {
+	if c == nil || c.Store == nil || c.Store.ID == nil {
 		return
 	}
-	currentPhone := c.Store.ID.User
-	if currentPhone == "" {
+	b.checkConnectedPhone(c.Store.ID.User)
+}
+
+func (b *Bridge) checkConnectedPhone(currentPhone string) {
+	if b.queueDB == nil || currentPhone == "" {
 		return
 	}
 	lastPhone := b.getMeta("last_connected_phone")
@@ -50,6 +53,8 @@ func (b *Bridge) handleConnectedChipCheck() {
 		if n, err := b.clearPendingWebhooks(); err == nil && n > 0 {
 			log.Printf("[WhatsApp] %d webhook(s) pendente(s) do chip anterior descartado(s)", n)
 		}
+	} else {
+		b.skipHistorySync.Store(false)
 	}
 	_ = b.setMeta("last_connected_phone", currentPhone)
 }

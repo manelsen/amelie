@@ -319,7 +319,14 @@ fn processar_pendentes(state: Estado) -> Estado {
 
 fn status_whatsapp(state: Estado) -> #(Bool, Option(String)) {
   case state.ponte.checar_status() {
-    Ok(status) -> #(status.conectado && status.logado, status.telefone)
+    Ok(status) -> {
+      case status.conectado, status.logado, status.telefone {
+        True, True, Some(tel) -> sistema.definir_telefone_sessao(tel)
+        _, False, _ -> sistema.limpar_telefone_sessao()
+        _, _, _ -> Nil
+      }
+      #(status.conectado && status.logado, status.telefone)
+    }
     Error(_) -> #(False, None)
   }
 }
@@ -373,7 +380,7 @@ fn deve_descartar_por_chip(
     None -> False
     Some(atual) ->
       case tx.remetente {
-        "" | "bot" -> chip_trocou
+        "" | "bot" | "amelie" -> chip_trocou
         remetente -> !mesmo_telefone(remetente, atual)
       }
   }

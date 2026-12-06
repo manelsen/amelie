@@ -84,9 +84,9 @@ fn registrar(
   let base = transacao.novo(chat_id, tipo, conteudo)
   let tx = case id_chat.canal(chat_id) {
     id_chat.CanalWhatsapp ->
-      case sistema.ler_env_ou("MOBILE_NUMBER", "") {
-        "" -> base
-        tel -> transacao.Transacao(..base, remetente: tel)
+      case sistema.obter_telefone_sessao() {
+        None -> base
+        Some(tel) -> transacao.Transacao(..base, remetente: tel)
       }
     _ -> base
   }

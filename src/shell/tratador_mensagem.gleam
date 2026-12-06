@@ -157,7 +157,7 @@ fn processar_mensagem_com_anti_spam(
     core_anti_spam.AvisoLimite(motivo, nivel) ->
       avisar_limite(motivo, nivel, msg, portas)
     core_anti_spam.Adiar(espera_ms, avisar_usuario) ->
-      adiar_midia(espera_ms, avisar_usuario, msg, portas)
+      adiar_midia(espera_ms, avisar_usuario, chegada == Atrasada, msg, portas)
     core_anti_spam.Descartado -> {
       limpar_midia_se_descartada(msg)
       Ok(Nil)
@@ -178,6 +178,7 @@ fn processar_mensagem_com_anti_spam(
 fn adiar_midia(
   espera_ms: Int,
   avisar_usuario: Bool,
+  atrasada: Bool,
   msg: Mensagem,
   portas: Portas,
 ) -> Result(Nil, Erro) {
@@ -209,7 +210,7 @@ fn adiar_midia(
         let desfecho =
           tarefa_isolada.executar(
             fn() {
-              processar_mensagem(msg, False, portas)
+              processar_mensagem(msg, atrasada, portas)
               |> sistema.registrar_falha("Falha ao processar mídia adiada")
             },
             tempo_maximo_adiada_ms,
