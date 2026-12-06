@@ -124,8 +124,11 @@ pub fn aguardar_loop_aborta_imediato_em_failed_sem_abrir_disjuntor_test() {
 }
 
 // ---------------------------------------------------------------------------
-// Configurações de segurança: toda requisição ao Gemini leva o filtro mais
-// rígido, nas quatro categorias.
+// Configurações de segurança: toda requisição ao Gemini leva o filtro, nas
+// quatro categorias. Mídia visual (imagem, figurinha, documento, vídeo)
+// bloqueia de probabilidade média para cima; conversa e áudio, só a alta.
+// O limite baixo em tudo recusou 37 de ~100 mídias em 06/12, inclusive
+// áudio e texto comuns.
 // ---------------------------------------------------------------------------
 
 fn configuracoes_de_seguranca(corpo: String) -> List(#(String, String)) {
@@ -139,18 +142,32 @@ fn configuracoes_de_seguranca(corpo: String) -> List(#(String, String)) {
   lista
 }
 
-const seguranca_esperada = [
-  #("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_LOW_AND_ABOVE"),
-  #("HARM_CATEGORY_HARASSMENT", "BLOCK_LOW_AND_ABOVE"),
-  #("HARM_CATEGORY_HATE_SPEECH", "BLOCK_LOW_AND_ABOVE"),
-  #("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_LOW_AND_ABOVE"),
-]
+fn seguranca_esperada(limite: String) -> List(#(String, String)) {
+  [
+    #("HARM_CATEGORY_SEXUALLY_EXPLICIT", limite),
+    #("HARM_CATEGORY_HARASSMENT", limite),
+    #("HARM_CATEGORY_HATE_SPEECH", limite),
+    #("HARM_CATEGORY_DANGEROUS_CONTENT", limite),
+  ]
+}
 
-pub fn todo_corpo_de_requisicao_leva_seguranca_maxima_test() {
+pub fn midia_visual_bloqueia_de_media_para_cima_test() {
+  let corpos = [
+    gemini_http.corpo_inline(<<1, 2, 3>>, "image/jpeg", "prompt"),
+    gemini_http.corpo_inline(<<1, 2, 3>>, "image/webp", "prompt"),
+    gemini_http.corpo_inline(<<1, 2, 3>>, "application/pdf", "prompt"),
+    gemini_http.corpo_video("https://exemplo/arquivo", "prompt"),
+  ]
+  list.each(corpos, fn(corpo) {
+    gemini_http.corpo_para_texto(corpo)
+    |> configuracoes_de_seguranca
+    |> should.equal(seguranca_esperada("BLOCK_MEDIUM_AND_ABOVE"))
+  })
+}
+
+pub fn conversa_e_audio_bloqueiam_so_o_alto_test() {
   let corpos = [
     gemini_http.corpo_texto([mensagem.TurnoUsuario("oi")], "prompt"),
-    gemini_http.corpo_inline(<<1, 2, 3>>, "image/jpeg", "prompt"),
-    gemini_http.corpo_video("https://exemplo/arquivo", "prompt"),
     gemini_http.corpo_arquivo_com_system(
       "https://exemplo/arquivo",
       "audio/ogg",
@@ -160,6 +177,6 @@ pub fn todo_corpo_de_requisicao_leva_seguranca_maxima_test() {
   list.each(corpos, fn(corpo) {
     gemini_http.corpo_para_texto(corpo)
     |> configuracoes_de_seguranca
-    |> should.equal(seguranca_esperada)
+    |> should.equal(seguranca_esperada("BLOCK_ONLY_HIGH"))
   })
 }
