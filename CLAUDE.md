@@ -109,7 +109,7 @@ A Amélie só atende conversas privadas, nos dois canais. No WhatsApp, a ponte d
 
 A Amélie não descreve nudez, nudez parcial (inclusive peito nu) nem conteúdo sexual. Há duas camadas:
 
-1. Filtro do provedor: todo corpo de requisição ao Gemini sai de `gemini_http.montar_corpo` (tipo opaco `CorpoGemini`) com `safetySettings` em `BLOCK_LOW_AND_ABOVE` nas quatro categorias. Um `finishReason` de bloqueio ou um `promptFeedback.blockReason` (`gemini_diagnostico.motivo_bloqueio`), ou `finish_reason: content_filter` no OpenRouter, vira `erro.ErroConteudoRecusado`.
+1. Filtro do provedor: todo corpo de requisição ao Gemini sai de `gemini_http.montar_corpo` (tipo opaco `CorpoGemini`) com `safetySettings` nas quatro categorias: `BLOCK_MEDIUM_AND_ABOVE` para mídia visual (imagem, figurinha, documento, vídeo) e `BLOCK_ONLY_HIGH` para conversa e áudio (`gemini_http.Perfil`). Um `finishReason` de bloqueio ou um `promptFeedback.blockReason` (`gemini_diagnostico.motivo_bloqueio`), ou `finish_reason: content_filter` no OpenRouter, vira `erro.ErroConteudoRecusado`.
 2. Regra do prompt: os prompts de imagem, vídeo, legenda, sticker, documento e follow-up de vídeo mandam responder só `recusa_conteudo.frase_recusa`. `shell/despachante_ia` passa toda resposta por `recusa_conteudo.verificar`, que a troca por `ErroConteudoRecusado`, com qualquer provedor.
 
 A recusa não é retentada, não conta para o disjuntor, não troca de modelo nem de provedor e não cai para a conversa sem o vídeo no follow-up. O usuário recebe só `recusa_conteudo.mensagem_usuario`; o log leva só o motivo. A transcrição de áudio não tem a regra do prompt (só o filtro do provedor).

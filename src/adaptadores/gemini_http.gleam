@@ -80,12 +80,15 @@ fn gerar_texto(
 
 /// Corpo da conversa de texto: histórico em turnos e a mensagem atual.
 pub fn corpo_texto(historico: List(Turno), prompt: String) -> CorpoGemini {
-  montar_corpo([
-    #(
-      "contents",
-      json.preprocessed_array(historico_para_contents(historico, prompt)),
-    ),
-  ])
+  montar_corpo(
+    [
+      #(
+        "contents",
+        json.preprocessed_array(historico_para_contents(historico, prompt)),
+      ),
+    ],
+    Conversa,
+  )
 }
 
 fn historico_para_contents(
@@ -156,9 +159,12 @@ pub fn corpo_inline(
         ),
       ]),
     ])
-  montar_corpo([
-    #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
-  ])
+  montar_corpo(
+    [
+      #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
+    ],
+    MidiaVisual,
+  )
 }
 
 fn processar_audio(
@@ -232,9 +238,12 @@ pub fn corpo_video(uri: String, prompt: String) -> CorpoGemini {
         #("file_data", json.object([#("file_uri", json.string(uri))])),
       ]),
     ])
-  montar_corpo([
-    #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
-  ])
+  montar_corpo(
+    [
+      #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
+    ],
+    MidiaVisual,
+  )
 }
 
 /// Corpo de um arquivo da File API (áudio) com o prompt como
@@ -244,45 +253,48 @@ pub fn corpo_arquivo_com_system(
   mime: String,
   prompt: String,
 ) -> CorpoGemini {
-  montar_corpo([
-    #(
-      "system_instruction",
-      json.object([
-        #(
-          "parts",
-          json.preprocessed_array([
-            json.object([#("text", json.string(prompt))]),
-          ]),
-        ),
-      ]),
-    ),
-    #(
-      "contents",
-      json.preprocessed_array([
+  montar_corpo(
+    [
+      #(
+        "system_instruction",
         json.object([
           #(
             "parts",
             json.preprocessed_array([
-              json.object([
-                #(
-                  "file_data",
-                  json.object([
-                    #("mime_type", json.string(mime)),
-                    #("file_uri", json.string(uri)),
-                  ]),
-                ),
-              ]),
+              json.object([#("text", json.string(prompt))]),
             ]),
           ),
         ]),
-      ]),
-    ),
-  ])
+      ),
+      #(
+        "contents",
+        json.preprocessed_array([
+          json.object([
+            #(
+              "parts",
+              json.preprocessed_array([
+                json.object([
+                  #(
+                    "file_data",
+                    json.object([
+                      #("mime_type", json.string(mime)),
+                      #("file_uri", json.string(uri)),
+                    ]),
+                  ),
+                ]),
+              ]),
+            ),
+          ]),
+        ]),
+      ),
+    ],
+    Conversa,
+  )
 }
 
-/// Categorias filtradas em toda chamada, todas no limite mais rígido. Os
-/// modelos atuais vêm com o filtro desligado (`OFF`); a Amélie não pode
-/// descrever nudez nem conteúdo sexual, então o filtro vai sempre ligado.
+/// Categorias filtradas em toda chamada. Os modelos atuais vêm com o filtro
+/// desligado (`OFF`); a Amélie não pode descrever nudez nem conteúdo
+/// sexual, então o filtro vai sempre ligado.
 pub const categorias_seguranca = [
   "HARM_CATEGORY_SEXUALLY_EXPLICIT",
   "HARM_CATEGORY_HARASSMENT",
@@ -290,14 +302,31 @@ pub const categorias_seguranca = [
   "HARM_CATEGORY_DANGEROUS_CONTENT",
 ]
 
-/// Bloqueia a partir de probabilidade baixa: só passa o que é desprezível.
-pub const limite_seguranca = "BLOCK_LOW_AND_ABOVE"
+/// O que a requisição leva ao modelo, e portanto quão rígido é o filtro.
+/// Com o limite baixo em toda chamada, 37 de ~100 mídias foram recusadas
+/// em 06/12/2026, inclusive áudio e conversa comuns.
+pub type Perfil {
+  /// Imagem, figurinha, documento e vídeo: de probabilidade média para
+  /// cima. É onde está o risco de descrever nudez.
+  MidiaVisual
+  /// Conversa e áudio: só a probabilidade alta, para não recusar fala
+  /// comum.
+  Conversa
+}
 
-fn configuracoes_seguranca() -> json.Json {
+pub fn limite_seguranca(perfil: Perfil) -> String {
+  case perfil {
+    MidiaVisual -> "BLOCK_MEDIUM_AND_ABOVE"
+    Conversa -> "BLOCK_ONLY_HIGH"
+  }
+}
+
+fn configuracoes_seguranca(perfil: Perfil) -> json.Json {
+  let limite = limite_seguranca(perfil)
   json.array(categorias_seguranca, fn(categoria) {
     json.object([
       #("category", json.string(categoria)),
-      #("threshold", json.string(limite_seguranca)),
+      #("threshold", json.string(limite)),
     ])
   })
 }
@@ -313,9 +342,12 @@ pub fn corpo_para_texto(corpo: CorpoGemini) -> String {
   corpo.json
 }
 
-fn montar_corpo(campos: List(#(String, json.Json))) -> CorpoGemini {
+fn montar_corpo(
+  campos: List(#(String, json.Json)),
+  perfil: Perfil,
+) -> CorpoGemini {
   json.object(
-    list.append(campos, [#("safetySettings", configuracoes_seguranca())]),
+    list.append(campos, [#("safetySettings", configuracoes_seguranca(perfil))]),
   )
   |> json.to_string
   |> CorpoGemini
