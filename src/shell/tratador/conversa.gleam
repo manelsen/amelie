@@ -46,6 +46,7 @@ pub fn enfileirar_midia(
   tipo: acao.TipoMidia,
   msg: Mensagem,
   cfg: Config,
+  atrasada: Bool,
   portas: Portas,
 ) -> Result(Nil, Erro) {
   logging.log(
@@ -75,6 +76,7 @@ pub fn enfileirar_midia(
       video_contexto: portas.video_contexto,
       metricas: portas.metricas,
       ao_recusar: fn(m) { registrar_recusa_midia(m, portas) },
+      atrasada:,
     ),
   )
 }

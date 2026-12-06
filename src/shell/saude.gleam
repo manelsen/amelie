@@ -3,9 +3,11 @@
 
 import dominio/erro
 import gleam/json
+import gleam/option.{Some}
 import portas/armazenamento_porta.{type ArmazenamentoPorta}
 import portas/ponte_porta.{type PontePorta, StatusPonte}
 import shell/metricas
+import shell/sistema
 
 /// Healthcheck detalhado, para quem tem o token da ponte. Devolve o código
 /// HTTP e o corpo JSON.
@@ -30,7 +32,11 @@ pub fn detalhada_com_poller(
   }
 
   let #(wa_status, wa_connected, wa_logged_in) = case ponte.checar_status() {
-    Ok(StatusPonte(conectado, logado)) -> {
+    Ok(StatusPonte(conectado, logado, telefone)) -> {
+      case conectado, logado, telefone {
+        True, True, Some(tel) -> sistema.definir_telefone_sessao(tel)
+        _, _, _ -> Nil
+      }
       let st = case conectado, logado {
         True, True -> "ok"
         False, True -> "disconnected"
@@ -114,7 +120,7 @@ pub fn publica(
     Error(_) -> False
   }
   let wa_ok = case ponte.checar_status() {
-    Ok(StatusPonte(True, True)) -> True
+    Ok(StatusPonte(True, True, _)) -> True
     _ -> False
   }
   let #(codigo, status) = case sqlite_ok, wa_ok {

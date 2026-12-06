@@ -324,7 +324,7 @@ pub fn tratar_requisicao(
       )
     "/webhook/bridge-event" ->
       proteger_webhook(req, ponte_porta.cabecalho_token, bridge_token, fn(req) {
-        tratar_evento_ponte(req, portas.mensageiro, admin_avisos)
+        tratar_evento_ponte(req, portas.mensageiro, portas.ponte, admin_avisos)
       })
     "/health" -> {
       let detalhada =
@@ -368,6 +368,7 @@ fn proteger_webhook(
 fn tratar_evento_ponte(
   req: Request(Connection),
   mensageiro: MensageiroPorta,
+  ponte: ponte_porta.PontePorta,
   admin: Option(IdChat),
 ) -> response.Response(ResponseData) {
   case mist.read_body(req, 1024 * 1024) {
@@ -375,13 +376,23 @@ fn tratar_evento_ponte(
     Ok(req_with_body) -> {
       case whatsmeow_webhook.decodificar_evento(req_with_body.body) {
         Error(_) -> resposta_json(400, "{\"error\":\"invalid payload\"}")
-        Ok(evt) ->
+        Ok(evt) -> {
+          case evt {
+            ponte_porta.WhatsappVoltou ->
+              case ponte.checar_status() {
+                Ok(ponte_porta.StatusPonte(True, True, Some(tel))) ->
+                  sistema.definir_telefone_sessao(tel)
+                _ -> Nil
+              }
+            _ -> Nil
+          }
           // Falha no envio vira 502: a ponte tenta de novo.
           case avisos_ponte.avisar(evt, mensageiro, admin) {
             Ok(Nil) -> resposta_json(200, "{\"ok\":true}")
             Error(_) ->
               resposta_json(502, "{\"error\":\"telegram send failed\"}")
           }
+        }
       }
     }
   }

@@ -81,6 +81,18 @@ pub fn adquirir_trava(chave: String) -> Bool
 @external(erlang, "amelie_ffi", "liberar_trava")
 pub fn liberar_trava(chave: String) -> Nil
 
+/// Registra o número efetivamente logado na sessão do WhatsApp (vindo de `/health`).
+@external(erlang, "amelie_ffi", "definir_telefone_sessao")
+pub fn definir_telefone_sessao(tel: String) -> Nil
+
+/// Limpa o número de sessão conhecido (ex.: desconexão, reset ou novo pareamento).
+@external(erlang, "amelie_ffi", "limpar_telefone_sessao")
+pub fn limpar_telefone_sessao() -> Nil
+
+/// Devolve o número efetivamente logado na sessão do WhatsApp, quando conhecido.
+@external(erlang, "amelie_ffi", "obter_telefone_sessao")
+pub fn obter_telefone_sessao() -> Option(String)
+
 pub fn disparar(tarefa: fn() -> a) -> Nil {
   process.spawn_unlinked(tarefa)
   Nil

@@ -2,27 +2,44 @@ package main
 
 import (
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
-	Port     string // Porta HTTP deste bridge (default: 8080)
-	Host     string // Interface privada (default: 127.0.0.1)
-	Token    string // Segredo compartilhado com o Gleam
-	GleamURL string // URL do webhook Gleam (default: http://localhost:4000/webhook)
-	DBPath   string // SQLite para sessão WhatsApp (default: ./db/whatsmeow.db)
-	BotPhone string // Número para Pairing Code (opcional, ativa Pairing Code se definido)
+	Port                   string        // Porta HTTP deste bridge (default: 8080)
+	Host                   string        // Interface privada (default: 127.0.0.1)
+	Token                  string        // Segredo compartilhado com o Gleam
+	GleamURL               string        // URL do webhook Gleam (default: http://localhost:4000/webhook)
+	DBPath                 string        // SQLite para sessão WhatsApp (default: ./db/whatsmeow.db)
+	BotPhone               string        // Número para Pairing Code (opcional, ativa Pairing Code se definido)
+	OutboundMinInterval    time.Duration // Intervalo mínimo entre envios (default: 2000ms)
+	OutboundMaxJitter      time.Duration // Jitter aleatório máximo (default: 1500ms)
+	OutboundComposingDelay time.Duration // Pausa de "digitando..." antes de /send (default: 800ms)
 }
 
 func configFromEnv() Config {
 	return Config{
-		Port:     getEnv("BRIDGE_PORT", "8080"),
-		Host:     getEnv("BRIDGE_HOST", "127.0.0.1"),
-		Token:    getEnv("BRIDGE_TOKEN", ""),
-		GleamURL: getEnv("GLEAM_URL", "http://localhost:4000/webhook"),
-		DBPath:   getEnv("BRIDGE_DB_PATH", "./db/whatsmeow.db"),
-		BotPhone: getEnv("MOBILE_NUMBER", ""),
+		Port:                   getEnv("BRIDGE_PORT", "8080"),
+		Host:                   getEnv("BRIDGE_HOST", "127.0.0.1"),
+		Token:                  getEnv("BRIDGE_TOKEN", ""),
+		GleamURL:               getEnv("GLEAM_URL", "http://localhost:4000/webhook"),
+		DBPath:                 getEnv("BRIDGE_DB_PATH", "./db/whatsmeow.db"),
+		BotPhone:               getEnv("MOBILE_NUMBER", ""),
+		OutboundMinInterval:    getEnvDurationMs("OUTBOUND_MIN_INTERVAL_MS", 2000),
+		OutboundMaxJitter:      getEnvDurationMs("OUTBOUND_MAX_JITTER_MS", 1500),
+		OutboundComposingDelay: getEnvDurationMs("OUTBOUND_COMPOSING_MS", 800),
 	}
+}
+
+func getEnvDurationMs(key string, fallbackMs int) time.Duration {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 {
+			return time.Duration(n) * time.Millisecond
+		}
+	}
+	return time.Duration(fallbackMs) * time.Millisecond
 }
 
 func getEnv(key, fallback string) string {

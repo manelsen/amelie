@@ -11,6 +11,7 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import gleam/set
+import gleam/string
 import logging
 import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/ponte_porta.{type PontePorta}
@@ -37,8 +38,12 @@ type Estado {
     intervalo_ms: Option(Int),
     destino_tick: Option(process.Subject(Mensagem)),
     tick_esperado: Reference,
+    ultimo_telefone: Option(String),
+    atraso_envio_ms: Int,
   )
 }
+
+const atraso_envio_producao_ms = 2000
 
 /// Quanto tempo uma resposta para o WhatsApp espera a sessão voltar
 /// (reconexão ou novo pareamento) antes de ser descartada.
@@ -90,6 +95,26 @@ pub fn iniciar_actor_periodico(
   intervalo_ms: Option(Int),
   name: Option(process.Name(Mensagem)),
 ) -> Result(actor.Started(FilaOffline), actor.StartError) {
+  iniciar_actor_com_atraso(
+    transacoes,
+    mensageiro,
+    ponte,
+    tentativas_max,
+    intervalo_ms,
+    0,
+    name,
+  )
+}
+
+fn iniciar_actor_com_atraso(
+  transacoes: TransacaoPorta,
+  mensageiro: MensageiroPorta,
+  ponte: PontePorta,
+  tentativas_max: Int,
+  intervalo_ms: Option(Int),
+  atraso_envio_ms: Int,
+  name: Option(process.Name(Mensagem)),
+) -> Result(actor.Started(FilaOffline), actor.StartError) {
   let marca = reference.new()
   let builder =
     actor.new_with_initialiser(1000, fn(eu) {
@@ -112,6 +137,8 @@ pub fn iniciar_actor_periodico(
         intervalo_ms: intervalo_ms,
         destino_tick: Some(destino),
         tick_esperado: marca,
+        ultimo_telefone: None,
+        atraso_envio_ms: atraso_envio_ms,
       )
       |> actor.initialised
       |> actor.returning(destino)
@@ -148,12 +175,13 @@ pub fn supervisionado_periodico(
   name: process.Name(Mensagem),
 ) -> supervision.ChildSpecification(FilaOffline) {
   supervision.worker(fn() {
-    iniciar_actor_periodico(
+    iniciar_actor_com_atraso(
       transacoes,
       mensageiro,
       ponte,
       tentativas_max,
       Some(intervalo_ms),
+      atraso_envio_producao_ms,
       Some(name),
     )
   })
@@ -163,21 +191,22 @@ fn tratar(state: Estado, msg: Mensagem) -> actor.Next(Estado, Mensagem) {
   case msg {
     ProcessarPendentes -> {
       logging.log(logging.Debug, "FilaOffline: processando pendentes")
-      processar_pendentes(state)
+      let novo_estado = processar_pendentes(state)
+      actor.continue(novo_estado)
     }
 
     Tick(marca) if marca == state.tick_esperado -> {
       logging.log(logging.Debug, "FilaOffline: processando pendentes")
-      let _ = processar_pendentes(state)
+      let novo_estado = processar_pendentes(state)
       let proxima = reference.new()
-      case state.intervalo_ms, state.destino_tick {
+      case novo_estado.intervalo_ms, novo_estado.destino_tick {
         Some(ms), Some(destino) -> {
           process.send_after(destino, ms, Tick(proxima))
           Nil
         }
         _, _ -> Nil
       }
-      actor.continue(Estado(..state, tick_esperado: proxima))
+      actor.continue(Estado(..novo_estado, tick_esperado: proxima))
     }
 
     Tick(_) -> actor.continue(state)
@@ -201,11 +230,17 @@ pub fn sincronizar(fila: FilaOffline) -> Nil {
   Nil
 }
 
-fn processar_pendentes(state: Estado) -> actor.Next(Estado, Mensagem) {
+fn processar_pendentes(state: Estado) -> Estado {
   case state.transacoes.obter_pendentes() {
     Ok([]) -> {
       logging.log(logging.Debug, "FilaOffline: nenhuma transação pendente")
-      actor.continue(state)
+      case state.ultimo_telefone {
+        Some(_) -> state
+        None -> {
+          let #(_, tel_atual) = status_whatsapp(state)
+          Estado(..state, ultimo_telefone: tel_atual)
+        }
+      }
     }
 
     Ok(pendentes) -> {
@@ -220,32 +255,66 @@ fn processar_pendentes(state: Estado) -> actor.Next(Estado, Mensagem) {
         list.any(pendentes, fn(tx) {
           id_chat.canal(tx.chat_id) == id_chat.CanalWhatsapp
         })
-      let whatsapp_disponivel = tem_whatsapp && whatsapp_disponivel(state)
+      let tel_anterior = case state.ultimo_telefone {
+        Some(_) -> state.ultimo_telefone
+        None -> sistema.obter_telefone_sessao()
+      }
+      let #(whatsapp_disponivel, tel_atual) = case tem_whatsapp {
+        True -> status_whatsapp(state)
+        False -> #(False, None)
+      }
+      let chip_trocou = case tel_anterior, tel_atual {
+        Some(ant), Some(atual) -> !mesmo_telefone(ant, atual)
+        _, _ -> False
+      }
+      let novo_ultimo = case tel_atual {
+        Some(_) -> tel_atual
+        None -> state.ultimo_telefone
+      }
       let agora = sistema.agora_s()
       // Um chat que falhou neste ciclo fica para o próximo: as partes de uma
       // resposta longa não podem chegar fora de ordem.
       let _ =
-        list.fold(pendentes, set.new(), fn(travados, tx) {
+        list.fold(pendentes, #(set.new(), False), fn(acc, tx) {
+          let #(travados, ja_enviou_wa) = acc
           case set.contains(travados, tx.chat_id) {
-            True -> travados
+            True -> acc
             False -> {
-              let segue = case id_chat.canal(tx.chat_id), whatsapp_disponivel {
+              case id_chat.canal(tx.chat_id), whatsapp_disponivel {
                 // Sessão fora: nada sai deste chat, então não há ordem a
                 // proteger, e o prazo de cada transação precisa ser visto.
                 id_chat.CanalWhatsapp, False -> {
                   aguardar_sessao(state, tx, agora)
-                  True
+                  acc
                 }
-                _, _ -> reenviar_transacao(state, tx)
-              }
-              case segue {
-                True -> travados
-                False -> set.insert(travados, tx.chat_id)
+                id_chat.CanalWhatsapp, True -> {
+                  case deve_descartar_por_chip(tx, tel_atual, chip_trocou) {
+                    True -> {
+                      descartar_por_troca_de_chip(state, tx)
+                      acc
+                    }
+                    False -> {
+                      case ja_enviou_wa && state.atraso_envio_ms > 0 {
+                        True -> process.sleep(state.atraso_envio_ms)
+                        False -> Nil
+                      }
+                      case reenviar_transacao(state, tx) {
+                        True -> #(travados, True)
+                        False -> #(set.insert(travados, tx.chat_id), True)
+                      }
+                    }
+                  }
+                }
+                _, _ ->
+                  case reenviar_transacao(state, tx) {
+                    True -> acc
+                    False -> #(set.insert(travados, tx.chat_id), ja_enviou_wa)
+                  }
               }
             }
           }
         })
-      actor.continue(state)
+      Estado(..state, ultimo_telefone: novo_ultimo)
     }
 
     Error(e) -> {
@@ -253,15 +322,104 @@ fn processar_pendentes(state: Estado) -> actor.Next(Estado, Mensagem) {
         logging.Warning,
         "FilaOffline: erro ao buscar pendentes: " <> erro.descricao(e),
       )
-      actor.continue(state)
+      state
     }
   }
 }
 
-fn whatsapp_disponivel(state: Estado) -> Bool {
+fn status_whatsapp(state: Estado) -> #(Bool, Option(String)) {
   case state.ponte.checar_status() {
-    Ok(status) -> status.conectado && status.logado
-    Error(_) -> False
+    Ok(status) -> {
+      case status.conectado, status.logado, status.telefone {
+        True, True, Some(tel) -> sistema.definir_telefone_sessao(tel)
+        _, _, _ -> Nil
+      }
+      #(status.conectado && status.logado, status.telefone)
+    }
+    Error(_) -> #(False, None)
+  }
+}
+
+/// Compara dois números de telefone ignorando máscara (+, espaços, hífens)
+/// e tratando a equivalência do 9º dígito para celulares brasileiros (DDI 55).
+pub fn mesmo_telefone(a: String, b: String) -> Bool {
+  let na = normalizar_telefone(a)
+  let nb = normalizar_telefone(b)
+  na != "" && na == nb
+}
+
+fn normalizar_telefone(tel: String) -> String {
+  let digitos =
+    tel
+    |> string.to_graphemes
+    |> list.filter(fn(c) {
+      case c {
+        "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" -> True
+        _ -> False
+      }
+    })
+    |> string.concat
+  case string.starts_with(digitos, "55") && string.length(digitos) == 12 {
+    False -> digitos
+    True -> {
+      let ddd_str = string.slice(digitos, 2, 2)
+      let primeiro_local = string.slice(digitos, 4, 1)
+      let ddd_valido = case int.parse(ddd_str) {
+        Ok(ddd) -> ddd >= 11 && ddd <= 99
+        Error(_) -> False
+      }
+      let celular_br = case primeiro_local {
+        "6" | "7" | "8" | "9" -> True
+        _ -> False
+      }
+      case ddd_valido && celular_br {
+        True -> "55" <> ddd_str <> "9" <> string.slice(digitos, 4, 8)
+        False -> digitos
+      }
+    }
+  }
+}
+
+fn deve_descartar_por_chip(
+  tx: t.Transacao,
+  tel_atual: Option(String),
+  chip_trocou: Bool,
+) -> Bool {
+  case tel_atual {
+    None -> False
+    Some(atual) ->
+      case tx.remetente {
+        "" | "bot" | "amelie" -> chip_trocou
+        remetente -> !mesmo_telefone(remetente, atual)
+      }
+  }
+}
+
+fn descartar_por_troca_de_chip(state: Estado, tx: t.Transacao) -> Nil {
+  case tx.id {
+    None -> Nil
+    Some(id) -> {
+      state.transacoes.atualizar_erro(
+        id,
+        "número do WhatsApp alterado; transação do chip anterior descartada",
+        tx.tentativas,
+      )
+      |> sistema.registrar_falha(
+        "FilaOffline: falha ao registrar descarte por troca de chip "
+        <> int.to_string(id),
+      )
+      state.transacoes.atualizar_status(id, t.Descartada)
+      |> sistema.registrar_falha(
+        "FilaOffline: falha ao descartar transação de chip anterior "
+        <> int.to_string(id),
+      )
+      logging.log(
+        logging.Warning,
+        "FilaOffline: transação "
+          <> int.to_string(id)
+          <> " descartada: número do WhatsApp alterado",
+      )
+    }
   }
 }
 

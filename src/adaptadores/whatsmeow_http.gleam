@@ -12,6 +12,7 @@ import gleam/httpc
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import portas/mensageiro_porta.{type MensageiroPorta, MensageiroPorta}
@@ -257,7 +258,20 @@ pub fn checar_status_com_timeout(
   let decoder = {
     use conectado <- decode.optional_field("connected", True, decode.bool)
     use logged_in <- decode.optional_field("logged_in", False, decode.bool)
-    decode.success(StatusPonte(conectado: conectado, logado: logged_in))
+    use phone <- decode.optional_field(
+      "phone",
+      None,
+      decode.optional(decode.string),
+    )
+    let telefone = case phone {
+      Some("") -> None
+      other -> other
+    }
+    decode.success(StatusPonte(
+      conectado: conectado,
+      logado: logged_in,
+      telefone: telefone,
+    ))
   }
   // Sem checar o status, um 401 (token errado) com corpo JSON passava por
   // "conectado, não pareado".

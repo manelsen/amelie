@@ -81,7 +81,16 @@ fn registrar(
   conteudo: String,
   transacoes: TransacaoPorta,
 ) -> Option(transacao.Transacao) {
-  case transacoes.registrar(transacao.novo(chat_id, tipo, conteudo)) {
+  let base = transacao.novo(chat_id, tipo, conteudo)
+  let tx = case id_chat.canal(chat_id) {
+    id_chat.CanalWhatsapp ->
+      case sistema.obter_telefone_sessao() {
+        None -> base
+        Some(tel) -> transacao.Transacao(..base, remetente: tel)
+      }
+    _ -> base
+  }
+  case transacoes.registrar(tx) {
     Ok(tx) -> Some(tx)
     Error(e) -> {
       logging.log(

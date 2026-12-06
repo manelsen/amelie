@@ -5,21 +5,30 @@ import dominio/transacao as t
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/otp/actor
 import gleeunit/should
 import helpers/fixtures
 import helpers/portas_fake
 import portas/mensageiro_porta.{MensageiroPorta}
-import portas/ponte_porta.{StatusPonte}
+import portas/ponte_porta.{PontePorta, StatusPonte}
 import portas/transacao_porta.{type TransacaoPorta, TransacaoPorta}
 import shell/fila_offline
 import shell/sistema
 
 fn ponte_ok() {
-  portas_fake.ponte_com_status(StatusPonte(conectado: True, logado: True))
+  portas_fake.ponte_com_status(StatusPonte(
+    conectado: True,
+    logado: True,
+    telefone: None,
+  ))
 }
 
 fn ponte_deslogada() {
-  portas_fake.ponte_com_status(StatusPonte(conectado: True, logado: False))
+  portas_fake.ponte_com_status(StatusPonte(
+    conectado: True,
+    logado: False,
+    telefone: None,
+  ))
 }
 
 fn tx_pendente(id: Int, tentativas: Int) -> t.Transacao {
@@ -465,4 +474,295 @@ pub fn ator_periodico_dispara_ciclos_sozinho_test() {
   process.kill(iniciado.pid)
   let _ = process.unregister(nome)
   Nil
+}
+
+pub fn troca_de_chip_descarta_pendentes_do_chip_anterior_test() {
+  let descartadas = process.new_subject()
+  let enviadas = process.new_subject()
+  let tx_chip_antigo =
+    t.Transacao(
+      ..t.novo(fixtures.chat_id(), t.RespostaTexto, "oi"),
+      id: Some(77),
+      remetente: "5511999990001",
+    )
+  let transacoes =
+    TransacaoPorta(
+      ..portas_fake.transacao_noop(),
+      obter_pendentes: fn() { Ok([tx_chip_antigo]) },
+      atualizar_status: fn(id, status) {
+        case status {
+          t.Descartada -> process.send(descartadas, id)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+    )
+  let mensageiro =
+    MensageiroPorta(..portas_fake.mensageiro_ok(), enviar: fn(cid, _) {
+      process.send(enviadas, cid)
+      Ok(Nil)
+    })
+  let ponte_novo_chip =
+    portas_fake.ponte_com_status(StatusPonte(
+      conectado: True,
+      logado: True,
+      telefone: Some("5511999990002"),
+    ))
+
+  let assert Ok(fila) =
+    fila_offline.iniciar(transacoes, mensageiro, ponte_novo_chip, 3)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+
+  process.receive(descartadas, 1000) |> should.equal(Ok(77))
+  process.receive(enviadas, 100) |> should.be_error
+}
+
+pub fn mesmo_telefone_normaliza_formato_e_nono_digito_br_test() {
+  fila_offline.mesmo_telefone("+55 (31) 99999-0001", "553199990001")
+  |> should.be_true
+  fila_offline.mesmo_telefone("5531999990001", "553199990001")
+  |> should.be_true
+  fila_offline.mesmo_telefone("553133334444", "5531933334444")
+  |> should.be_false
+  fila_offline.mesmo_telefone("5511999990001", "5511999990002")
+  |> should.be_false
+  fila_offline.mesmo_telefone("", "")
+  |> should.be_false
+}
+
+pub fn mesmo_chip_com_formatacao_diferente_nao_descarta_pendente_test() {
+  let descartadas = process.new_subject()
+  let enviadas = process.new_subject()
+  let tx =
+    t.Transacao(
+      ..t.novo(fixtures.chat_id(), t.RespostaTexto, "oi"),
+      id: Some(88),
+      remetente: "+55 (31) 99999-0001",
+    )
+  let transacoes =
+    TransacaoPorta(
+      ..portas_fake.transacao_noop(),
+      obter_pendentes: fn() { Ok([tx]) },
+      atualizar_status: fn(id, status) {
+        case status {
+          t.Descartada -> process.send(descartadas, id)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+    )
+  let mensageiro =
+    MensageiroPorta(..portas_fake.mensageiro_ok(), enviar: fn(cid, _) {
+      process.send(enviadas, cid)
+      Ok(Nil)
+    })
+  let ponte =
+    portas_fake.ponte_com_status(StatusPonte(
+      conectado: True,
+      logado: True,
+      telefone: Some("553199990001"),
+    ))
+
+  let assert Ok(fila) = fila_offline.iniciar(transacoes, mensageiro, ponte, 3)
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+
+  process.receive(enviadas, 1000) |> should.equal(Ok(fixtures.chat_id()))
+  process.receive(descartadas, 100) |> should.be_error
+}
+
+fn fila_de_itens(itens: List(a), padrao: a) -> fn() -> a {
+  let assert Ok(iniciado) =
+    actor.new(itens)
+    |> actor.on_message(fn(estado, reply: process.Subject(a)) {
+      case estado {
+        [primeiro, ..resto] -> {
+          process.send(reply, primeiro)
+          actor.continue(resto)
+        }
+        [] -> {
+          process.send(reply, padrao)
+          actor.continue([])
+        }
+      }
+    })
+    |> actor.start
+  fn() { process.call(iniciado.data, 1000, fn(reply) { reply }) }
+}
+
+pub fn troca_de_chip_preserva_pendente_do_chip_novo_e_descarta_antigo_e_legado_test() {
+  let descartadas = process.new_subject()
+  let enviadas = process.new_subject()
+
+  let chat_antigo = fixtures.id("5511900000001@s.whatsapp.net")
+  let chat_legado = fixtures.id("5511900000002@s.whatsapp.net")
+  let chat_novo = fixtures.id("5511900000003@s.whatsapp.net")
+
+  let tx_ciclo1 =
+    t.Transacao(
+      ..t.novo(chat_antigo, t.RespostaTexto, "antes da troca"),
+      id: Some(100),
+      remetente: "5511999990001",
+    )
+  let tx_antigo =
+    t.Transacao(
+      ..t.novo(chat_antigo, t.RespostaTexto, "chip antigo"),
+      id: Some(101),
+      remetente: "5511999990001",
+    )
+  let tx_legado =
+    t.Transacao(
+      ..t.novo(chat_legado, t.RespostaTexto, "legado"),
+      id: Some(102),
+      remetente: "bot",
+    )
+  let tx_novo =
+    t.Transacao(
+      ..t.novo(chat_novo, t.RespostaTexto, "chip novo"),
+      id: Some(103),
+      remetente: "+55 11 99999-0002",
+    )
+
+  let proximo_pendentes =
+    fila_de_itens([[tx_ciclo1], [tx_antigo, tx_legado, tx_novo]], [])
+  let proximo_status =
+    fila_de_itens(
+      [
+        StatusPonte(
+          conectado: True,
+          logado: True,
+          telefone: Some("5511999990001"),
+        ),
+        StatusPonte(
+          conectado: True,
+          logado: True,
+          telefone: Some("5511999990002"),
+        ),
+      ],
+      StatusPonte(conectado: True, logado: True, telefone: None),
+    )
+
+  let transacoes =
+    TransacaoPorta(
+      ..portas_fake.transacao_noop(),
+      obter_pendentes: fn() { Ok(proximo_pendentes()) },
+      atualizar_status: fn(id, status) {
+        case status {
+          t.Descartada -> process.send(descartadas, id)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+    )
+  let mensageiro =
+    MensageiroPorta(..portas_fake.mensageiro_ok(), enviar: fn(cid, _) {
+      process.send(enviadas, cid)
+      Ok(Nil)
+    })
+  let ponte =
+    PontePorta(..ponte_ok(), checar_status: fn() { Ok(proximo_status()) })
+
+  let assert Ok(fila) = fila_offline.iniciar(transacoes, mensageiro, ponte, 3)
+
+  // Ciclo 1: registra ultimo_telefone = 5511999990001 e entrega tx_ciclo1.
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+  process.receive(enviadas, 1000) |> should.equal(Ok(chat_antigo))
+
+  // Ciclo 2: chip trocou para 5511999990002; descarta 101 e 102, mas entrega 103.
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+
+  process.receive(descartadas, 1000) |> should.equal(Ok(101))
+  process.receive(descartadas, 1000) |> should.equal(Ok(102))
+  process.receive(descartadas, 100) |> should.be_error
+  process.receive(enviadas, 1000) |> should.equal(Ok(chat_novo))
+  process.receive(enviadas, 100) |> should.be_error
+  sistema.limpar_telefone_sessao()
+}
+
+pub fn troca_de_chip_apos_queda_sem_pendentes_previos_descarta_backlog_test() {
+  sistema.limpar_telefone_sessao()
+  let descartadas = process.new_subject()
+  let enviadas = process.new_subject()
+
+  let chat_outage = fixtures.id("5511900000010@s.whatsapp.net")
+  let chat_novo = fixtures.id("5511900000011@s.whatsapp.net")
+
+  let tx_outage =
+    t.Transacao(
+      ..t.novo(chat_outage, t.RespostaTexto, "gerada na queda"),
+      id: Some(201),
+      remetente: "amelie",
+      criado_em: sistema.agora_s(),
+    )
+  let tx_novo =
+    t.Transacao(
+      ..t.novo(chat_novo, t.RespostaTexto, "chip novo"),
+      id: Some(202),
+      remetente: "5511999990002",
+      criado_em: sistema.agora_s(),
+    )
+
+  let proximo_pendentes =
+    fila_de_itens([[], [tx_outage], [tx_outage, tx_novo]], [])
+  let proximo_status =
+    fila_de_itens(
+      [
+        StatusPonte(
+          conectado: True,
+          logado: True,
+          telefone: Some("5511999990001"),
+        ),
+        StatusPonte(conectado: False, logado: False, telefone: None),
+        StatusPonte(
+          conectado: True,
+          logado: True,
+          telefone: Some("5511999990002"),
+        ),
+      ],
+      StatusPonte(conectado: True, logado: True, telefone: None),
+    )
+
+  let transacoes =
+    TransacaoPorta(
+      ..portas_fake.transacao_noop(),
+      obter_pendentes: fn() { Ok(proximo_pendentes()) },
+      atualizar_status: fn(id, status) {
+        case status {
+          t.Descartada -> process.send(descartadas, id)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+    )
+  let mensageiro =
+    MensageiroPorta(..portas_fake.mensageiro_ok(), enviar: fn(cid, _) {
+      process.send(enviadas, cid)
+      Ok(Nil)
+    })
+  let ponte =
+    PontePorta(..ponte_ok(), checar_status: fn() { Ok(proximo_status()) })
+
+  let assert Ok(fila) = fila_offline.iniciar(transacoes, mensageiro, ponte, 3)
+
+  // Ciclo 1: sem pendentes, mas inicializa ultimo_telefone = 5511999990001.
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+
+  // Ciclo 2: sessão caída, tx_outage aguarda sem apagar ultimo_telefone.
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+  process.receive(enviadas, 100) |> should.be_error
+  process.receive(descartadas, 100) |> should.be_error
+
+  // Ciclo 3: chip trocou para 5511999990002; descarta 201 e entrega 202.
+  fila_offline.disparar(fila)
+  fila_offline.sincronizar(fila)
+  process.receive(descartadas, 1000) |> should.equal(Ok(201))
+  process.receive(descartadas, 100) |> should.be_error
+  process.receive(enviadas, 1000) |> should.equal(Ok(chat_novo))
+  process.receive(enviadas, 100) |> should.be_error
+  sistema.limpar_telefone_sessao()
 }

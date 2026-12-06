@@ -21,6 +21,7 @@ func (b *Bridge) handleEvent(rawEvt interface{}) {
 		b.handleHistorySync(evt)
 	case *events.Connected:
 		b.clearConnectionError()
+		b.handleConnectedChipCheck()
 		log.Printf("[WhatsApp] Conectado e autenticado")
 		b.avisarVolta()
 	case *events.Disconnected:

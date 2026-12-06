@@ -5,6 +5,7 @@ import dominio/config
 import dominio/mensagem
 import dominio/spammer.{ResumoSpammer}
 import gleam/erlang/process
+import gleam/option
 import gleam/string
 import gleeunit/should
 import helpers/env
@@ -407,7 +408,11 @@ pub fn status_mostra_whatsapp_conectado_test() {
   executar_como_admin(
     "status",
     "",
-    portas_fake.ponte_com_status(StatusPonte(conectado: True, logado: True)),
+    portas_fake.ponte_com_status(StatusPonte(
+      conectado: True,
+      logado: True,
+      telefone: option.None,
+    )),
   )
   |> string.contains("🟢 Conectado")
   |> should.be_true
@@ -418,7 +423,11 @@ pub fn status_mostra_whatsapp_desconectado_quando_logado_mas_offline_test() {
     executar_como_admin(
       "status",
       "",
-      portas_fake.ponte_com_status(StatusPonte(conectado: False, logado: True)),
+      portas_fake.ponte_com_status(StatusPonte(
+        conectado: False,
+        logado: True,
+        telefone: option.None,
+      )),
     )
   string.contains(texto, "🟡 Desconectado (sessão autenticada, reconectando)")
   |> should.be_true
@@ -427,7 +436,11 @@ pub fn status_mostra_whatsapp_desconectado_quando_logado_mas_offline_test() {
 pub fn parear_com_whatsapp_desconectado_mas_logado_pede_codigo_test() {
   let ponte =
     PontePorta(
-      ..portas_fake.ponte_com_status(StatusPonte(conectado: False, logado: True)),
+      ..portas_fake.ponte_com_status(StatusPonte(
+        conectado: False,
+        logado: True,
+        telefone: option.None,
+      )),
       pedir_codigo_pareamento: fn(telefone) {
         telefone |> should.equal("5531999990000")
         Ok("WXYZ-5678")
@@ -441,7 +454,11 @@ pub fn parear_com_whatsapp_desconectado_mas_logado_pede_codigo_test() {
 pub fn parear_com_whatsapp_conectado_nao_pede_codigo_test() {
   let ponte =
     PontePorta(
-      ..portas_fake.ponte_com_status(StatusPonte(conectado: True, logado: True)),
+      ..portas_fake.ponte_com_status(StatusPonte(
+        conectado: True,
+        logado: True,
+        telefone: option.None,
+      )),
       pedir_codigo_pareamento: fn(_) { panic as "não deveria pedir código" },
     )
   executar_como_admin("parear", "5531999990000", ponte)
@@ -452,7 +469,11 @@ pub fn parear_com_whatsapp_conectado_nao_pede_codigo_test() {
 pub fn parear_com_numero_entrega_codigo_test() {
   let ponte =
     PontePorta(
-      ..portas_fake.ponte_com_status(StatusPonte(conectado: True, logado: False)),
+      ..portas_fake.ponte_com_status(StatusPonte(
+        conectado: True,
+        logado: False,
+        telefone: option.None,
+      )),
       pedir_codigo_pareamento: fn(telefone) {
         telefone |> should.equal("5531999990000")
         Ok("ABCD-1234")

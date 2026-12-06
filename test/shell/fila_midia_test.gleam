@@ -54,7 +54,40 @@ fn contexto(
     video_contexto:,
     metricas: process.new_subject(),
     ao_recusar: fila_midia.recusa_padrao,
+    atrasada: False,
   )
+}
+
+pub fn midia_atrasada_entrega_sem_reacoes_test() {
+  let envios = process.new_subject()
+  let reacoes = process.new_subject()
+  let assert Ok(filas) = fila_midia.iniciar_todas()
+  let msg = fixtures.mensagem_imagem()
+  let mensageiro =
+    MensageiroPorta(
+      ..portas_fake.mensageiro_capturar(envios),
+      reagir: fn(_, _, _, emoji) {
+        process.send(reacoes, emoji)
+        Ok(Nil)
+      },
+    )
+  let ctx =
+    fila_midia.Contexto(
+      ..contexto(
+        portas_fake.ia_ok("Descrição atrasada."),
+        mensageiro,
+        portas_fake.historico_vazio(),
+        portas_fake.video_contexto_noop(),
+      ),
+      atrasada: True,
+    )
+
+  fila_midia.enfileirar(filas, msg.chat_id, msg, MidiaImagem, ctx)
+  |> should.be_ok
+
+  process.receive(envios, espera_ms)
+  |> should.equal(Ok(#(msg.chat_id, "Descrição atrasada.")))
+  process.receive(reacoes, 150) |> should.be_error
 }
 
 pub fn recusa_em_blackhole_nao_envia_resposta_nem_reacao_test() {
