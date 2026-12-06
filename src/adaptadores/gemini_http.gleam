@@ -33,6 +33,9 @@ pub fn criar_com_prefixo(
     gerar_texto: fn(prompt, historico, modelo) {
       gerar_texto(api_key, prefixo_permitido, prompt, historico, modelo)
     },
+    gerar_resumo: fn(prompt, modelo) {
+      gerar_resumo(api_key, prefixo_permitido, prompt, modelo)
+    },
     processar_imagem: fn(dados, mime, prompt, modelo) {
       processar_inline(api_key, prefixo_permitido, dados, mime, prompt, modelo)
     },
@@ -88,6 +91,32 @@ pub fn corpo_texto(historico: List(Turno), prompt: String) -> CorpoGemini {
       ),
     ],
     4096,
+    512,
+  )
+}
+
+fn gerar_resumo(
+  api_key: String,
+  prefixo_permitido: String,
+  prompt: String,
+  modelo: String,
+) -> Result(String, Erro) {
+  let body = corpo_resumo_bloco(prompt)
+  use resp_body <- result.try(post_gemini(
+    api_key,
+    prefixo_permitido,
+    modelo,
+    body,
+  ))
+  extrair_texto_resposta(resp_body)
+}
+
+/// Corpo de sumarização de bloco de histórico: `maxOutputTokens: 400`,
+/// `thinkingBudget: 512`.
+pub fn corpo_resumo_bloco(prompt: String) -> CorpoGemini {
+  montar_corpo(
+    [#("contents", json.preprocessed_array([conteudo_json("user", prompt)]))],
+    400,
     512,
   )
 }

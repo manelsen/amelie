@@ -14,11 +14,13 @@ import dominio/transacao.{RespostaIA}
 import dominio/video_contexto.{type VideoContexto}
 import gleam/bool
 import gleam/int
+import gleam/list
 import gleam/option
 import gleam/result
 import logging
 import shell/despachante_ia
 import shell/extrator_url
+import shell/selador_bloco
 import shell/sistema
 import shell/tratador/base.{
   type Portas, entregar, extrair_texto_usuario, extrair_trace_id,
@@ -75,14 +77,39 @@ fn responder_com_ia(
   hist: List(Turno),
   portas: Portas,
 ) -> Result(Nil, Erro) {
+  let texto_usuario = extrair_texto_usuario(msg)
+  let blocos = portas.historico.obter_blocos(para) |> result.unwrap([])
+  let abertos_ids =
+    portas.historico.obter_turnos_abertos(para) |> result.unwrap([])
+  let turnos_abertos = case blocos, abertos_ids {
+    [], [] -> hist
+    _, _ -> list.map(abertos_ids, fn(par) { par.1 })
+  }
+  let relevantes = case blocos {
+    [] -> []
+    _ ->
+      portas.historico.buscar_blocos(
+        para,
+        texto_usuario,
+        montador.max_blocos_fts_cauda,
+      )
+      |> result.unwrap([])
+  }
+  let historico_ia =
+    montador.historico_com_blocos(
+      blocos,
+      turnos_abertos,
+      relevantes,
+      cfg.historico_max,
+    )
   use resposta <- result.try(despachante_ia.gerar_texto(
     portas.despachante_ia,
     prompt,
-    montador.historico_para_ia(hist, cfg.historico_max),
+    historico_ia,
     cfg.provedor,
     cfg.modelo,
   ))
-  entregar_resposta_ia(para, resposta, extrair_texto_usuario(msg), msg, portas)
+  entregar_resposta_ia(para, resposta, texto_usuario, msg, cfg, portas)
 }
 
 /// Pergunta de acompanhamento sobre o último vídeo do chat: responde com o
@@ -146,6 +173,7 @@ fn responder_sobre_video(
     resposta,
     texto_usuario,
     msg,
+    cfg,
     portas,
   ))
 
@@ -177,6 +205,7 @@ fn entregar_resposta_ia(
   resposta: String,
   texto_usuario: String,
   msg: Mensagem,
+  cfg: Config,
   portas: Portas,
 ) -> Result(Nil, Erro) {
   let resposta_limpa = acessibilidade.sanitizar_saida_voz(resposta)
@@ -186,6 +215,14 @@ fn entregar_resposta_ia(
     TurnoAssistente(resposta_limpa),
   ])
   |> sistema.registrar_falha("Falha ao gravar pergunta e resposta no histórico")
+  selador_bloco.selar_se_necessario(msg.chat_id, portas.historico, fn(p) {
+    despachante_ia.gerar_resumo(
+      portas.despachante_ia,
+      p,
+      cfg.provedor,
+      cfg.modelo,
+    )
+  })
   Ok(Nil)
 }
 

@@ -34,6 +34,14 @@ pub fn como_porta(disp_porta: DespachanteIAPorta) -> IAPorta {
         disp_porta.modelo,
       )
     },
+    gerar_resumo: fn(prompt, _modelo) {
+      gerar_resumo(
+        disp_porta.despachante,
+        prompt,
+        disp_porta.provedor,
+        disp_porta.modelo,
+      )
+    },
     processar_imagem: fn(dados, mime, prompt, _modelo) {
       processar_imagem(
         disp_porta.despachante,
@@ -99,6 +107,17 @@ pub fn gerar_texto(
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
   porta.gerar_texto(prompt, historico, modelo)
+  |> result.try(recusa_conteudo.verificar)
+}
+
+pub fn gerar_resumo(
+  disp: DespachanteIA,
+  prompt: String,
+  provedor: Provedor,
+  modelo: String,
+) -> Result(String, Erro) {
+  let porta = escolher_porta(disp, provedor)
+  porta.gerar_resumo(prompt, modelo)
   |> result.try(recusa_conteudo.verificar)
 }
 

@@ -24,6 +24,9 @@ pub fn criar_com_url(api_key: String, url: String) -> IAPorta {
     gerar_texto: fn(prompt, historico, modelo) {
       gerar_texto(api_key, url, prompt, historico, modelo)
     },
+    gerar_resumo: fn(prompt, modelo) {
+      gerar_texto(api_key, url, prompt, [], modelo)
+    },
     processar_imagem: fn(dados, mime, prompt, modelo) {
       processar_inline(api_key, url, dados, mime, prompt, modelo)
     },
