@@ -37,6 +37,7 @@ pub fn padrao() -> ProvedoresConfig {
         "gemini",
         ProvedorConfigurado(nome: "Google Gemini", modelos: [
           config.modelo_padrao,
+          config.modelo_texto_padrao,
           "gemini-3.8-flash",
           "gemini-3.1-flash-lite",
           "gemini-2.5-flash-lite",
