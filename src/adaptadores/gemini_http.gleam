@@ -80,12 +80,16 @@ fn gerar_texto(
 
 /// Corpo da conversa de texto: histórico em turnos e a mensagem atual.
 pub fn corpo_texto(historico: List(Turno), prompt: String) -> CorpoGemini {
-  montar_corpo([
-    #(
-      "contents",
-      json.preprocessed_array(historico_para_contents(historico, prompt)),
-    ),
-  ])
+  montar_corpo(
+    [
+      #(
+        "contents",
+        json.preprocessed_array(historico_para_contents(historico, prompt)),
+      ),
+    ],
+    4096,
+    512,
+  )
 }
 
 fn historico_para_contents(
@@ -156,9 +160,13 @@ pub fn corpo_inline(
         ),
       ]),
     ])
-  montar_corpo([
-    #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
-  ])
+  montar_corpo(
+    [
+      #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
+    ],
+    2048,
+    0,
+  )
 }
 
 fn processar_audio(
@@ -232,9 +240,13 @@ pub fn corpo_video(uri: String, prompt: String) -> CorpoGemini {
         #("file_data", json.object([#("file_uri", json.string(uri))])),
       ]),
     ])
-  montar_corpo([
-    #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
-  ])
+  montar_corpo(
+    [
+      #("contents", json.preprocessed_array([json.object([#("parts", parts)])])),
+    ],
+    4096,
+    0,
+  )
 }
 
 /// Corpo de um arquivo da File API (áudio) com o prompt como
@@ -244,40 +256,44 @@ pub fn corpo_arquivo_com_system(
   mime: String,
   prompt: String,
 ) -> CorpoGemini {
-  montar_corpo([
-    #(
-      "system_instruction",
-      json.object([
-        #(
-          "parts",
-          json.preprocessed_array([
-            json.object([#("text", json.string(prompt))]),
-          ]),
-        ),
-      ]),
-    ),
-    #(
-      "contents",
-      json.preprocessed_array([
+  montar_corpo(
+    [
+      #(
+        "system_instruction",
         json.object([
           #(
             "parts",
             json.preprocessed_array([
-              json.object([
-                #(
-                  "file_data",
-                  json.object([
-                    #("mime_type", json.string(mime)),
-                    #("file_uri", json.string(uri)),
-                  ]),
-                ),
-              ]),
+              json.object([#("text", json.string(prompt))]),
             ]),
           ),
         ]),
-      ]),
-    ),
-  ])
+      ),
+      #(
+        "contents",
+        json.preprocessed_array([
+          json.object([
+            #(
+              "parts",
+              json.preprocessed_array([
+                json.object([
+                  #(
+                    "file_data",
+                    json.object([
+                      #("mime_type", json.string(mime)),
+                      #("file_uri", json.string(uri)),
+                    ]),
+                  ),
+                ]),
+              ]),
+            ),
+          ]),
+        ]),
+      ),
+    ],
+    8192,
+    0,
+  )
 }
 
 /// Categorias filtradas em toda chamada, todas no limite mais rígido. Os
@@ -313,9 +329,32 @@ pub fn corpo_para_texto(corpo: CorpoGemini) -> String {
   corpo.json
 }
 
-fn montar_corpo(campos: List(#(String, json.Json))) -> CorpoGemini {
+fn configuracao_geracao(
+  max_output_tokens: Int,
+  thinking_budget: Int,
+) -> json.Json {
+  json.object([
+    #("maxOutputTokens", json.int(max_output_tokens)),
+    #(
+      "thinkingConfig",
+      json.object([#("thinkingBudget", json.int(thinking_budget))]),
+    ),
+  ])
+}
+
+fn montar_corpo(
+  campos: List(#(String, json.Json)),
+  max_output_tokens: Int,
+  thinking_budget: Int,
+) -> CorpoGemini {
   json.object(
-    list.append(campos, [#("safetySettings", configuracoes_seguranca())]),
+    list.append(campos, [
+      #("safetySettings", configuracoes_seguranca()),
+      #(
+        "generationConfig",
+        configuracao_geracao(max_output_tokens, thinking_budget),
+      ),
+    ]),
   )
   |> json.to_string
   |> CorpoGemini
