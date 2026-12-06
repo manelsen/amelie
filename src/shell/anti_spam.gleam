@@ -3,6 +3,7 @@
 // Supervisonado sob arvore_supervisao.gleam com auto-recuperação.
 
 import core/anti_spam
+import core/recusa_conteudo
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Conteudo}
 import gleam/erlang/process.{type Subject}
@@ -45,6 +46,12 @@ pub type MensagemAntiSpam {
     atrasada: Bool,
     agora_ms: Int,
     resposta: Subject(Bool),
+  )
+  RegistrarRecusa(
+    chat_id: IdChat,
+    remetente: IdChat,
+    agora_ms: Int,
+    resposta: Subject(anti_spam.DecisaoAntiSpam),
   )
   LimpezaPeriodica(agora_ms: Int)
 }
@@ -148,6 +155,19 @@ fn tratar(
       actor.continue(estado)
     }
 
+    RegistrarRecusa(chat_id, remetente, agora_ms, resposta) -> {
+      let #(novos_dados, decisao) =
+        anti_spam.registrar_recusa_conteudo(
+          estado.dados,
+          chat_id,
+          remetente,
+          estado.admin_chat_id,
+          agora_ms,
+        )
+      process.send(resposta, decisao)
+      actor.continue(Estado(..estado, dados: novos_dados))
+    }
+
     LimpezaPeriodica(agora_ms) -> {
       let novos_dados =
         anti_spam.limpar_inativos(estado.dados, agora_ms, ttl_inatividade_ms)
@@ -212,6 +232,21 @@ pub fn em_quarentena(actor: AntiSpam, chat_id: IdChat, atrasada: Bool) -> Bool {
     EmQuarentena(chat_id, atrasada, sistema.agora_ms(), resposta)
   })
   |> result.unwrap(False)
+}
+
+/// Registra uma recusa de conteúdo (`ErroConteudoRecusado`) e retorna a decisão
+/// de conduta (aviso seco, pausa 30m ou blackhole 24h).
+pub fn registrar_recusa(
+  actor: AntiSpam,
+  chat_id: IdChat,
+  remetente: IdChat,
+) -> anti_spam.DecisaoAntiSpam {
+  let agora = sistema.agora_ms()
+  chamar(actor, fn(resposta) {
+    RegistrarRecusa(chat_id, remetente, agora, resposta)
+  })
+  |> registrar_sem_resposta("registrar_recusa")
+  |> result.unwrap(anti_spam.AvisoLimite(recusa_conteudo.mensagem_usuario, 1))
 }
 
 /// Quantos chats estão silenciados agora. `Error(Nil)` se o ator não

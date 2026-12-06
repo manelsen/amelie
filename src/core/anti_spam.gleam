@@ -1,6 +1,7 @@
 //// Lógica pura de rate limiting por token bucket e mitigação progressiva de spam.
 //// Totalmente determinística: recebe estado e timestamps, retorna novo estado e decisão.
 
+import core/recusa_conteudo
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Conteudo}
 import gleam/bool
@@ -74,6 +75,19 @@ pub const dia_ms: Int = 86_400_000
 pub const aviso_limite_diario: String =
   "📅 Você atingiu o limite diário de mensagens da Amélie. O contador zera à meia-noite (UTC)."
 
+/// Janela de acúmulo para strikes de conduta (recusa de conteúdo): 24 horas.
+pub const janela_conduta_ms: Int = 86_400_000
+
+/// Pausa no 2º strike de conduta dentro de 24h: 30 minutos.
+pub const pausa_conduta_strike2_ms: Int = 1_800_000
+
+/// Blackhole silencioso a partir do 3º strike de conduta dentro de 24h: 24 horas.
+pub const blackhole_conduta_strike3_ms: Int = 86_400_000
+
+/// Aviso enviado na 2ª recusa de conteúdo em 24h.
+pub const aviso_conduta_strike2: String =
+  "Desculpe, não posso processar este conteúdo. Por reincidência, este chat foi pausado por 30 minutos."
+
 // ---------------------------------------------------------------------------
 // Tipos de Domínio
 // ---------------------------------------------------------------------------
@@ -110,6 +124,10 @@ type RegistroChat {
     pontos_no_dia: Float,
     /// Se o aviso único de teto diário já foi enviado nesse dia.
     avisado_limite_diario: Bool,
+    /// Strikes de conduta (recusa de conteúdo) acumulados na janela de 24h.
+    strikes_conduta: Int,
+    /// Timestamp (ms) do último strike de conduta registrado.
+    ultimo_strike_conduta_ms: Int,
   )
 }
 
@@ -230,6 +248,8 @@ fn obter_registro(
         dia: agora_ms / dia_ms,
         pontos_no_dia: 0.0,
         avisado_limite_diario: False,
+        strikes_conduta: 0,
+        ultimo_strike_conduta_ms: 0,
       )
   }
 }
@@ -469,6 +489,8 @@ fn avaliar_livre(
           dia: reg.dia,
           pontos_no_dia: reg.pontos_no_dia,
           avisado_limite_diario: reg.avisado_limite_diario,
+          strikes_conduta: reg.strikes_conduta,
+          ultimo_strike_conduta_ms: reg.ultimo_strike_conduta_ms,
         )
       #(salvar_registro(estado, chat_id, novo_reg), Silenciado(Some(alerta)))
     }
@@ -527,6 +549,8 @@ fn avaliar_livre(
               dia: dia_atual,
               pontos_no_dia: novos_pontos,
               avisado_limite_diario: novo_avisado,
+              strikes_conduta: reg.strikes_conduta,
+              ultimo_strike_conduta_ms: reg.ultimo_strike_conduta_ms,
             )
           #(salvar_registro(estado, chat_id, novo_reg), decisao)
         }
@@ -545,6 +569,8 @@ fn avaliar_livre(
               dia: reg.dia,
               pontos_no_dia: reg.pontos_no_dia,
               avisado_limite_diario: reg.avisado_limite_diario,
+              strikes_conduta: reg.strikes_conduta,
+              ultimo_strike_conduta_ms: reg.ultimo_strike_conduta_ms,
             )
           let #(novo_reg, decisao) = case novo_strike {
             1 -> {
@@ -640,18 +666,98 @@ pub fn contar_silenciados(estado: EstadoAntiSpam, agora_ms: Int) -> Int {
   })
 }
 
+/// Registra uma recusa de conteúdo (`ErroConteudoRecusado`) com janela de 24h:
+/// 1ª aviso seco, 2ª pausa de 30m, 3ª+ blackhole silencioso de 24h + alerta admin.
+pub fn registrar_recusa_conteudo(
+  estado: EstadoAntiSpam,
+  chat_id: IdChat,
+  remetente: IdChat,
+  admin: Option(IdChat),
+  agora_ms: Int,
+) -> #(EstadoAntiSpam, DecisaoAntiSpam) {
+  use <- bool.guard(isento_admin(admin, chat_id, remetente), #(
+    estado,
+    Permitido,
+  ))
+  let reg = obter_registro(estado, chat_id, agora_ms)
+  let anteriores = case
+    reg.ultimo_strike_conduta_ms == 0
+    || agora_ms - reg.ultimo_strike_conduta_ms > janela_conduta_ms
+  {
+    True -> 0
+    False -> reg.strikes_conduta
+  }
+  let novo_nivel = anteriores + 1
+  let base =
+    RegistroChat(
+      ..reg,
+      strikes_conduta: novo_nivel,
+      ultimo_strike_conduta_ms: agora_ms,
+    )
+  let #(novo_reg, decisao) = case novo_nivel {
+    1 -> #(base, AvisoLimite(recusa_conteudo.mensagem_usuario, 1))
+    2 -> #(
+      RegistroChat(
+        ..base,
+        strikes: int.max(reg.strikes, 2),
+        quarentena_ate_ms: int.max(
+          reg.quarentena_ate_ms,
+          agora_ms + pausa_conduta_strike2_ms,
+        ),
+      ),
+      AvisoLimite(aviso_conduta_strike2, 2),
+    )
+    3 -> {
+      let alerta =
+        formatar_alerta_quarentena(
+          "Chat silenciado por 24h por reincidência em conteúdo recusado",
+          "Ação: Blackhole de 24h ativado (3 recusas em 24h).",
+          remetente,
+          chat_id,
+        )
+      #(
+        RegistroChat(
+          ..base,
+          strikes: 3,
+          quarentena_ate_ms: int.max(
+            reg.quarentena_ate_ms,
+            agora_ms + blackhole_conduta_strike3_ms,
+          ),
+        ),
+        Silenciado(Some(alerta)),
+      )
+    }
+    _ -> #(
+      RegistroChat(
+        ..base,
+        strikes: 3,
+        quarentena_ate_ms: int.max(
+          reg.quarentena_ate_ms,
+          agora_ms + blackhole_conduta_strike3_ms,
+        ),
+      ),
+      Silenciado(None),
+    )
+  }
+  #(salvar_registro(estado, chat_id, novo_reg), decisao)
+}
+
 pub fn limpar_inativos(
   estado: EstadoAntiSpam,
   agora_ms: Int,
   ttl_inatividade_ms: Int,
 ) -> EstadoAntiSpam {
   let hoje = agora_ms / dia_ms
-  // Registro com contagem de hoje fica, senão uma pausa curta zeraria o teto.
+  // Registro com contagem de hoje ou strike de conduta ativo fica.
   EstadoAntiSpam(
     chats: dict.filter(estado.chats, fn(_k, reg) {
       agora_ms < reg.quarentena_ate_ms
       || agora_ms - reg.ultimo_ts_ms < ttl_inatividade_ms
       || { reg.dia == hoje && reg.pontos_no_dia >. 0.0 }
+      || {
+        reg.strikes_conduta > 0
+        && agora_ms - reg.ultimo_strike_conduta_ms < janela_conduta_ms
+      }
     }),
   )
 }
