@@ -6,6 +6,7 @@ import core/autorizacao
 import core/metricas_resumo
 import core/privacidade
 import core/processador
+import core/recusa_conteudo
 import dominio/acao.{
   AlterarModelo, BuscarUrlEResponder, ConsultarSpammers, ConsultarStatus,
   DesbloquearChat, EnfileirarMidia, EnviarResposta, GerarEEnviar,
@@ -330,7 +331,13 @@ fn processar_mensagem(msg: Mensagem, portas: Portas) -> Result(Nil, Erro) {
       <> ": "
       <> erro.descricao(e),
   )
-  let _ = avisar(msg.chat_id, aviso_erro_generico, portas)
+  // Recusa de conteúdo não é erro para o usuário: ele recebe só a
+  // mensagem fixa de recusa.
+  let aviso = case erro.e_conteudo_recusado(e) {
+    True -> recusa_conteudo.mensagem_usuario
+    False -> aviso_erro_generico
+  }
+  let _ = avisar(msg.chat_id, aviso, portas)
   Error(e)
 }
 

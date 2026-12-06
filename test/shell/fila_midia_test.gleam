@@ -1,6 +1,7 @@
 // Testes do processamento assíncrono da fila de mídia: descrição pela IA,
 // entrega, histórico e contexto de vídeo para follow-up.
 
+import core/recusa_conteudo
 import dominio/acao.{MidiaAudio, MidiaImagem, MidiaVideo}
 import dominio/erro
 import dominio/id_chat
@@ -372,4 +373,64 @@ pub fn telegram_nao_repete_reacao_de_espera_test() {
   )
   |> reacoes_de
   |> should.equal(["🆗"])
+}
+
+pub fn conteudo_recusado_recebe_so_a_mensagem_de_recusa_test() {
+  // Recusa não é falha: o usuário recebe a mensagem fixa de recusa, não o
+  // "tente enviar novamente", e nada vai para o histórico.
+  let envios = process.new_subject()
+  let turnos = process.new_subject()
+  let assert Ok(filas) = fila_midia.iniciar_todas()
+  let msg = fixtures.mensagem_imagem()
+  let ctx =
+    contexto(
+      portas_fake.ia_erro(erro.conteudo_recusado("finishReason=SAFETY")),
+      portas_fake.mensageiro_capturar(envios),
+      historico_capturar(turnos),
+      portas_fake.video_contexto_noop(),
+    )
+
+  fila_midia.enfileirar(filas, msg.chat_id, msg, MidiaImagem, ctx)
+  |> should.be_ok
+
+  process.receive(envios, espera_ms)
+  |> should.equal(Ok(#(msg.chat_id, recusa_conteudo.mensagem_usuario)))
+  process.receive(envios, 300) |> should.equal(Error(Nil))
+  process.receive(turnos, 100) |> should.be_error
+}
+
+pub fn video_recusado_e_apagado_e_nao_vira_contexto_test() {
+  let envios = process.new_subject()
+  let apagados = process.new_subject()
+  let eventos = process.new_subject()
+  let assert Ok(filas) = fila_midia.iniciar_todas()
+  let msg = fixtures.mensagem_video()
+  let ia =
+    IAPorta(
+      ..portas_fake.ia_ok("não deveria ser entregue"),
+      processar_video: fn(_, _, _) {
+        Error(erro.conteudo_recusado("blockReason=PROHIBITED_CONTENT"))
+      },
+      deletar_arquivo: fn(uri) {
+        process.send(apagados, uri)
+        Ok(Nil)
+      },
+    )
+  let ctx =
+    contexto(
+      ia,
+      portas_fake.mensageiro_capturar(envios),
+      portas_fake.historico_vazio(),
+      portas_fake.video_contexto_capturar(None, eventos),
+    )
+
+  fila_midia.enfileirar(filas, msg.chat_id, msg, MidiaVideo, ctx)
+  |> should.be_ok
+
+  process.receive(apagados, espera_ms)
+  |> should.equal(Ok("https://files.google.com/fake-uri"))
+  process.receive(envios, espera_ms)
+  |> should.equal(Ok(#(msg.chat_id, recusa_conteudo.mensagem_usuario)))
+  process.receive(envios, 300) |> should.equal(Error(Nil))
+  process.receive(eventos, 100) |> should.equal(Error(Nil))
 }

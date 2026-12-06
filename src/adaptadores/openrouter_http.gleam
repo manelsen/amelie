@@ -8,6 +8,7 @@ import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
+import gleam/option.{Some}
 import gleam/result
 import gleam/string
 import portas/ia_porta.{type IAPorta, IAPorta}
@@ -270,15 +271,28 @@ fn post_openrouter(
   }
 }
 
-fn extrair_texto_resposta(json_str: String) -> Result(String, Erro) {
-  let decoder =
-    decode.at(
-      ["choices"],
-      decode.list(decode.at(["message"], decode.at(["content"], decode.string))),
+/// Texto da primeira escolha. `finish_reason: "content_filter"` (o motivo
+/// normalizado do OpenRouter quando a moderação corta a resposta) é recusa,
+/// mesmo com texto parcial.
+pub fn extrair_texto_resposta(json_str: String) -> Result(String, Erro) {
+  let escolha = {
+    use fim <- decode.optional_field(
+      "finish_reason",
+      "",
+      decode.one_of(decode.string, or: [decode.success("")]),
     )
+    use texto <- decode.subfield(
+      ["message", "content"],
+      decode.optional(decode.string),
+    )
+    decode.success(#(fim, texto))
+  }
+  let decoder = decode.at(["choices"], decode.list(escolha))
 
   case json.parse(json_str, decoder) {
-    Ok([text, ..]) -> Ok(text)
+    Ok([#("content_filter", _), ..]) ->
+      Error(erro.conteudo_recusado("finish_reason=content_filter"))
+    Ok([#(_, Some(text)), ..]) -> Ok(text)
     _ -> Error(erro.ia_invalida("formato de resposta OpenRouter inesperado"))
   }
 }

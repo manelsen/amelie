@@ -1,9 +1,14 @@
 // Dispatcher para múltiplos provedores de IA.
 // Escolhe o adaptador correto baseado no provedor e roteia chamadas.
+// Toda resposta gerada passa por `recusa_conteudo.verificar`: a frase de
+// recusa do prompt vira `ErroConteudoRecusado` com qualquer provedor.
+// Não há troca de provedor: usa só o da configuração do chat.
 
+import core/recusa_conteudo
 import dominio/erro.{type Erro}
 import dominio/mensagem.{type Turno}
 import dominio/provedor.{type Provedor, Gemini, OpenRouter}
+import gleam/result
 import portas/ia_porta.{type IAPorta, IAPorta}
 
 pub type DespachanteIA {
@@ -94,6 +99,7 @@ pub fn gerar_texto(
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
   porta.gerar_texto(prompt, historico, modelo)
+  |> result.try(recusa_conteudo.verificar)
 }
 
 pub fn processar_imagem(
@@ -106,6 +112,7 @@ pub fn processar_imagem(
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
   porta.processar_imagem(dados, mime, prompt, modelo)
+  |> result.try(recusa_conteudo.verificar)
 }
 
 pub fn processar_audio(
@@ -118,6 +125,7 @@ pub fn processar_audio(
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
   porta.processar_audio(dados, mime, prompt, modelo)
+  |> result.try(recusa_conteudo.verificar)
 }
 
 pub fn processar_video(
@@ -129,6 +137,7 @@ pub fn processar_video(
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
   porta.processar_video(uri, prompt, modelo)
+  |> result.try(recusa_conteudo.verificar)
 }
 
 pub fn processar_documento(
@@ -141,6 +150,7 @@ pub fn processar_documento(
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
   porta.processar_documento(dados, mime, prompt, modelo)
+  |> result.try(recusa_conteudo.verificar)
 }
 
 pub fn fazer_upload_video(

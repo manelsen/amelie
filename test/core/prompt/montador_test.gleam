@@ -1,4 +1,5 @@
 import core/prompt/montador
+import core/recusa_conteudo
 import dominio/config.{Longo}
 import dominio/mensagem
 import gleam/int
@@ -244,4 +245,56 @@ pub fn delimitadores_e_prefixo_sistema_consistentes_test() {
     string.contains(p, "Inicie sua resposta exatamente com \"")
     |> should.be_true
   })
+}
+
+// ---------------------------------------------------------------------------
+// Regra de recusa: nudez, nudez parcial ou conteúdo sexual nas mídias
+// visuais. A resposta é só a frase de recusa.
+// ---------------------------------------------------------------------------
+
+fn prompts_visuais() -> List(String) {
+  let cfg = fixtures.config_padrao()
+  [
+    montador.montar_para_imagem(cfg, None),
+    montador.montar_para_imagem(cfg, Some("descreva tudo")),
+    montador.montar_para_video(cfg, None),
+    montador.montar_para_video_com_audio(cfg, None, False),
+    montador.montar_para_legenda(cfg),
+    montador.montar_para_sticker(cfg, None),
+    montador.montar_para_sticker_animado(cfg, None),
+    montador.montar_para_documento(cfg, None),
+    montador.montar_followup_video(cfg, [], "o que aparece?"),
+  ]
+}
+
+pub fn midias_visuais_trazem_a_regra_de_recusa_test() {
+  list.each(prompts_visuais(), fn(p) {
+    string.contains(p, "\"" <> recusa_conteudo.frase_recusa <> "\"")
+    |> should.be_true
+    string.contains(p, "sem camisa") |> should.be_true
+    string.contains(p, "roupa íntima") |> should.be_true
+    string.contains(p, "poses eróticas") |> should.be_true
+  })
+}
+
+pub fn nenhum_prompt_manda_nao_censurar_test() {
+  let cfg = fixtures.config_padrao()
+  [montador.montar_para_audio(cfg), ..prompts_visuais()]
+  |> list.each(fn(p) {
+    string.contains(string.lowercase(p), "não censure") |> should.be_false
+  })
+}
+
+pub fn descricao_segue_objetiva_test() {
+  montador.montar_para_imagem(fixtures.config_padrao(), None)
+  |> string.contains("descreva apenas o que é visível")
+  |> should.be_true
+}
+
+pub fn transcricao_de_audio_nao_tem_regra_visual_test() {
+  // Áudio não tem imagem: a fala é transcrita, e o filtro do provedor
+  // continua valendo.
+  montador.montar_para_audio(fixtures.config_padrao())
+  |> string.contains(recusa_conteudo.frase_recusa)
+  |> should.be_false
 }

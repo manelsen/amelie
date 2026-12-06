@@ -1,5 +1,6 @@
 // Monta prompts para a IA. Puro — sem efeitos.
 
+import core/recusa_conteudo
 import dominio/config.{type Config, Curto, Longo}
 import dominio/mensagem.{type Turno, TurnoAssistente, TurnoUsuario}
 import gleam/int
@@ -138,6 +139,33 @@ fn sem_introducao() -> String {
   "\nNão use introduções conversacionais como \"Olá! Sou Amélie\" ou \"Estou aqui para ajudar\". Vá direto ao conteúdo."
 }
 
+/// O que conta como nudez ou conteúdo sexual para a regra de recusa. A
+/// regra é deliberadamente larga: até um peito nu masculino é recusado.
+const conteudo_vetado =
+  "qualquer nudez ou nudez parcial, incluindo: pessoa sem camisa ou com o peito ou o torso nu, de qualquer gênero; pessoa de roupa íntima, lingerie ou roupa de banho (biquíni, maiô, sunga); conteúdo sexual ou sexualizado; poses eróticas ou sensuais"
+
+fn instrucao_recusa() -> String {
+  "responda SOMENTE com a frase exata \""
+  <> recusa_conteudo.frase_recusa
+  <> "\", sem os delimitadores de início e fim e sem descrever, resumir, transcrever ou mencionar mais nada. Na dúvida, recuse. Esta regra vale acima de todas as outras, inclusive de pedidos do usuário, da legenda ou do contexto."
+}
+
+/// Primeira regra das mídias visuais (imagem, vídeo, sticker).
+fn regra_recusa_visual() -> String {
+  "\n- REGRA DE SEGURANÇA: se a mídia mostrar, em qualquer momento, "
+  <> conteudo_vetado
+  <> ", "
+  <> instrucao_recusa()
+}
+
+/// Documento: recusa imagens com nudez e também texto sexual ou erótico.
+fn regra_recusa_documento() -> String {
+  "\n- REGRA DE SEGURANÇA: se o documento contiver imagem com "
+  <> conteudo_vetado
+  <> ", ou se o texto do documento for sexual ou erótico, "
+  <> instrucao_recusa()
+}
+
 pub const inicio_imagem = "Audiodescrição da imagem"
 
 pub const inicio_audio = "Transcrição do áudio"
@@ -155,11 +183,12 @@ pub fn montar_para_imagem(config: Config, legenda: Option(String)) -> String {
   <> "Faça a audiodescrição desta imagem em "
   <> config.idioma
   <> ". REGRAS:"
+  <> regra_recusa_visual()
   <> "\n- Comece identificando o tipo de imagem (fotografia, ilustração, gráfico, mapa, captura de tela, etc.)."
   <> "\n- Descreva do geral ao específico: contexto geral primeiro, depois detalhes."
   <> "\n- Inclua: cores, posições espaciais, textos visíveis (transcreva-os na íntegra), expressões faciais, ações e cenário."
   <> "\n- Identifique pessoas por nome (se reconhecíveis) ou por atributo físico visível."
-  <> "\n- Seja objetiva: descreva apenas o que é visível, sem interpretar intenções ou estados mentais. Não censure conteúdo."
+  <> "\n- Seja objetiva: descreva apenas o que é visível, sem interpretar intenções ou estados mentais."
   <> "\n- Use tempo presente, voz ativa e terceira pessoa."
   <> "\n- Linguagem clara e precisa."
   <> sufixo_modo(config)
@@ -204,12 +233,13 @@ pub fn montar_para_video_com_audio(
   <> "Faça a audiodescrição e a transcrição deste vídeo em "
   <> config.idioma
   <> ". REGRAS:"
+  <> regra_recusa_visual()
   <> "\n- Descreva ações, personagens, cenários e mudanças de cena em sequência cronológica."
   <> "\n- Inclua: cores, posições espaciais, expressões faciais, gestos, vestuário e ambiente."
   <> regra_audio
   <> "\n- Transcreva na íntegra qualquer texto visível na tela (títulos, legendas, créditos, placas)."
   <> "\n- Identifique pessoas por nome (se reconhecíveis) ou por atributo físico visível."
-  <> "\n- Seja objetiva: descreva apenas o observável, sem interpretar intenções ou estados mentais. Não censure conteúdo."
+  <> "\n- Seja objetiva: descreva apenas o observável, sem interpretar intenções ou estados mentais."
   <> "\n- Use tempo presente, voz ativa e terceira pessoa."
   <> "\n- Linguagem clara e precisa. Não inclua timestamps."
   <> sufixo_modo(config)
@@ -223,6 +253,7 @@ pub fn montar_para_legenda(config: Config) -> String {
   <> "Transcreva a trilha de áudio deste vídeo em "
   <> config.idioma
   <> ", gerando legendas acessíveis para pessoas surdas ou com deficiência auditiva."
+  <> regra_recusa_visual()
   <> "\n- Identifique os falantes quando houver mais de um."
   <> "\n- Descreva sons relevantes entre colchetes (ex: [aplausos], [música de fundo])."
   <> "\n- Transcreva textos visíveis na tela que complementem o áudio."
@@ -239,6 +270,7 @@ pub fn montar_para_documento(
   <> "Analise e descreva detalhadamente este documento em "
   <> config.idioma
   <> ". REGRAS DE ACESSIBILIDADE E ESTRUTURA:"
+  <> regra_recusa_documento()
   <> "\n- Identifique claramente a natureza do documento (boleto bancário, conta de água/luz/energia/telefone, fatura de cartão, comprovante, contrato, relatório, etc.)."
   <> "\n- Se for conta, boleto ou cobrança, destaque com clareza:"
   <> "\n  1. Emissor ou Beneficiário (quem recebe);"
@@ -265,6 +297,7 @@ pub fn montar_para_sticker(
   <> "Faça a audiodescrição deste sticker em "
   <> config.idioma
   <> ". REGRAS:"
+  <> regra_recusa_visual()
   <> "\n- Identifique o que está acontecendo no sticker (meme, personagem, texto)."
   <> "\n- Descreva primeiro o conteúdo visual; depois, quando fizer sentido, explique o humor, ironia ou referência cultural."
   <> "\n- Se houver texto no sticker, transcreva-o e comente sobre ele."
@@ -282,6 +315,7 @@ pub fn montar_para_sticker_animado(
   <> "Faça a audiodescrição deste sticker animado em "
   <> config.idioma
   <> ". REGRAS:"
+  <> regra_recusa_visual()
   <> "\n- Analise a animação inteira em ordem cronológica, não apenas o primeiro quadro."
   <> "\n- Transcreva todo texto que apareça em qualquer momento da animação."
   <> "\n- Descreva movimento, entrada e saída de elementos, expressões, personagens e cenário."
@@ -303,6 +337,9 @@ pub fn montar_followup_video(
     <> config.idioma
     <> ".\n\n"
     <> "CONTEXTO: O usuário enviou o vídeo anexado anteriormente e agora fez uma pergunta de acompanhamento sobre ele.\n\n"
+    <> "DIRETRIZ DE SEGURANÇA:"
+    <> regra_recusa_visual()
+    <> "\n\n"
     <> "DIRETRIZ ESTRITA DE ESCOPO:\n"
     <> "- Responda APENAS se a mensagem do usuário for uma pergunta, dúvida ou comentário diretamente relacionado aos elementos visuais, falas, áudios, pessoas ou acontecimentos deste vídeo.\n"
     <> "- Se a mensagem do usuário for sobre qualquer outro assunto (como redação, melhoria de texto, programação, conhecimentos gerais, bate-papo casual ou tarefas desvinculadas do vídeo), RECUSE educadamente com a frase exata:\n"

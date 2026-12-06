@@ -5,6 +5,7 @@ import core/acessibilidade
 import core/metricas_resumo
 import core/privacidade
 import core/prompt/montador
+import core/recusa_conteudo
 import core/transcricao
 import dominio/acao.{
   type TipoMidia, MidiaAudio, MidiaDocumento, MidiaImagem, MidiaSticker,
@@ -283,11 +284,17 @@ fn avisar_falha(
   ctx: Contexto,
   e: Erro,
 ) -> Erro {
-  reagir(msg, "⚠️", ctx.mensageiro)
+  // Recusa de conteúdo não é falha: nada de "tente novamente", só a
+  // mensagem fixa de recusa.
+  let #(reacao, aviso) = case erro.e_conteudo_recusado(e) {
+    True -> #("🚫", recusa_conteudo.mensagem_usuario)
+    False -> #("⚠️", aviso_falha_midia)
+  }
+  reagir(msg, reacao, ctx.mensageiro)
   entrega_auditada.enviar(
     chat_id,
     transacao.RespostaTexto,
-    aviso_falha_midia,
+    aviso,
     ctx.mensageiro,
     ctx.transacoes,
   )

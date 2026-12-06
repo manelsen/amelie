@@ -124,6 +124,12 @@ fn responder_sobre_video(
       cfg.modelo,
     )
   use resposta <- ou_entao(resposta_video, fn(e) {
+    // Recusa encerra o pedido: a pergunta não segue para a conversa sem o
+    // vídeo, e o vídeo recusado deixa de servir de contexto.
+    use <- bool.lazy_guard(erro.e_conteudo_recusado(e), fn() {
+      encerrar_contexto_video(para, ctx.uri, cfg, portas)
+      Error(e)
+    })
     logging.log(
       logging.Warning,
       "["

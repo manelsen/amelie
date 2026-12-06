@@ -1,4 +1,5 @@
 import adaptadores/openrouter_http
+import dominio/erro
 import gleam/json
 import gleam/string
 import gleeunit/should
@@ -36,4 +37,22 @@ pub fn audio_webm_mantem_o_formato_test() {
   parte("audio/webm;codecs=opus")
   |> string.contains("\"format\":\"webm\"")
   |> should.be_true
+}
+
+pub fn filtro_de_conteudo_do_openrouter_e_recusa_test() {
+  "{\"choices\":[{\"finish_reason\":\"content_filter\",\"message\":{\"content\":\"A imagem mostra\"}}]}"
+  |> openrouter_http.extrair_texto_resposta
+  |> should.equal(Error(erro.conteudo_recusado("finish_reason=content_filter")))
+}
+
+pub fn resposta_normal_do_openrouter_test() {
+  "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"Olá.\"}}]}"
+  |> openrouter_http.extrair_texto_resposta
+  |> should.equal(Ok("Olá."))
+}
+
+pub fn filtro_de_conteudo_sem_texto_e_recusa_test() {
+  "{\"choices\":[{\"finish_reason\":\"content_filter\",\"message\":{\"content\":null}}]}"
+  |> openrouter_http.extrair_texto_resposta
+  |> should.equal(Error(erro.conteudo_recusado("finish_reason=content_filter")))
 }
