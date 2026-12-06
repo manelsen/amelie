@@ -9,6 +9,7 @@ import core/anti_spam.{
 import dominio/mensagem.{Audio, Comando, Imagem, MidiaIndisponivel, Texto, Video}
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import gleeunit/should
 import helpers/fixtures
 
@@ -260,8 +261,16 @@ pub fn texto_picado_abaixo_do_limite_nao_e_flood_test() {
 
 pub fn peso_midia_consome_mais_tokens_test() {
   peso_mensagem(Video(caminho_temp: "/tmp/v.mp4", mime: "video/mp4"))
+  |> should.equal(5.0)
+  peso_mensagem(mensagem.Documento(
+    dados: <<>>,
+    mime: "application/pdf",
+    nome: "doc.pdf",
+  ))
   |> should.equal(3.0)
-  // Foto e áudio são o uso principal e pesam como texto.
+  peso_mensagem(Texto(string.repeat("a", 1501)))
+  |> should.equal(3.0)
+  // Foto, áudio e texto curto pesam 1.0.
   peso_mensagem(Audio(dados: <<>>, mime: "audio/ogg"))
   |> should.equal(1.0)
   peso_mensagem(Imagem(dados: <<>>, mime: "image/jpeg"))
@@ -702,4 +711,48 @@ pub fn teto_diario_vale_antes_do_strike_com_balde_esgotado_test() {
   // O descarte não mexe na dívida.
   anti_spam.tokens_de(e2, id)
   |> should.equal(0.0 -. anti_spam.divida_maxima_tokens)
+}
+
+pub fn cota_diaria_ponderada_por_peso_test() {
+  let id = fixtures.id("ponderado@c.us")
+  let inicio_dia = anti_spam.dia_ms
+  // 20 vídeos (peso 5.0 cada) espaçados de 35s consomem exatamente 100.0 pontos.
+  let #(estado, decisoes) =
+    list.fold(de_1_a(20), #(novo_estado(), []), fn(acc, i) {
+      let #(e, d) =
+        anti_spam.avaliar_carga(
+          acc.0,
+          id,
+          id,
+          None,
+          5.0,
+          False,
+          inicio_dia + i * 35_000,
+        )
+      #(e, [d, ..acc.1])
+    })
+  list.all(decisoes, fn(d) { d == Permitido }) |> should.be_true
+
+  // 21ª mensagem no mesmo dia dispara aviso único do teto diário.
+  let t21 = inicio_dia + 21 * 35_000
+  let #(e1, d1) = anti_spam.avaliar_carga(estado, id, id, None, 1.0, False, t21)
+  d1 |> should.equal(AvisoLimite(anti_spam.aviso_limite_diario, 1))
+
+  // 22ª mensagem no mesmo dia é descartada sem repetir o aviso.
+  let #(e2, d2) =
+    anti_spam.avaliar_carga(e1, id, id, None, 1.0, False, t21 + 35_000)
+  d2 |> should.equal(Descartado)
+
+  // No dia UTC seguinte a cota zera e volta a permitir.
+  let #(_, d_amanha) =
+    anti_spam.avaliar_carga(
+      e2,
+      id,
+      id,
+      None,
+      5.0,
+      False,
+      inicio_dia + anti_spam.dia_ms + 1000,
+    )
+  d_amanha |> should.equal(Permitido)
 }

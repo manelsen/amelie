@@ -9,6 +9,7 @@ import gleam/float
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/string
 
 // ---------------------------------------------------------------------------
 // Constantes de calibração
@@ -56,9 +57,15 @@ pub const carencia_reincidencia_ms: Int = 3000
 /// Tempo de inatividade após o qual os strikes de um usuário são perdoados (10 min).
 pub const perdao_strikes_inatividade_ms: Int = 600_000
 
-/// Teto diário de mensagens aceitas por chat (dia UTC). O token bucket sozinho
-/// permite ~7.200 chamadas de IA por dia por número; o custo é do dono do bot.
-pub const limite_diario_mensagens: Int = 300
+/// Teto diário de pontos ponderados por chat (dia UTC).
+/// Vídeo = 5.0, documento / texto longo (> 1500 chars) = 3.0, demais = 1.0.
+pub const limite_diario_pontos: Float = 100.0
+
+/// Equivalente em mensagens de peso 1.0 do teto diário.
+pub const limite_diario_mensagens: Int = 100
+
+/// Comprimento mínimo em caracteres para um texto contar como pesado (peso 3.0).
+pub const limite_texto_longo_chars: Int = 1500
 
 /// Duração de um dia em milissegundos, para o contador diário.
 pub const dia_ms: Int = 86_400_000
@@ -97,10 +104,12 @@ type RegistroChat {
     strikes: Int,
     quarentena_ate_ms: Int,
     recentes_ts: List(Int),
-    /// Dia (agora_ms / dia_ms) a que `mensagens_no_dia` se refere.
+    /// Dia (agora_ms / dia_ms) a que `pontos_no_dia` se refere.
     dia: Int,
-    /// Mensagens aceitas nesse dia.
-    mensagens_no_dia: Int,
+    /// Pontos ponderados acumulados nesse dia.
+    pontos_no_dia: Float,
+    /// Se o aviso único de teto diário já foi enviado nesse dia.
+    avisado_limite_diario: Bool,
   )
 }
 
@@ -154,13 +163,17 @@ fn salvar_registro(
 // Cálculo de peso por tipo de mídia
 // ---------------------------------------------------------------------------
 
-/// Peso de cada mensagem no balde. Foto e áudio são o uso principal (para quem
-/// é cego, a nota de voz é o "texto") e pesam como texto; documento e vídeo
-/// ocupam a fila por mais tempo.
+/// Peso de cada mensagem no balde e na cota diária. Foto, áudio e texto curto
+/// pesam 1.0; documento e texto longo (> 1500 chars) pesam 3.0; vídeo pesa 5.0.
 pub fn peso_mensagem(corpo: Conteudo) -> Float {
   case corpo {
-    mensagem.Video(..) -> 3.0
-    mensagem.Documento(..) -> 2.0
+    mensagem.Video(..) -> 5.0
+    mensagem.Documento(..) -> 3.0
+    mensagem.Texto(texto) ->
+      case string.length(texto) > limite_texto_longo_chars {
+        True -> 3.0
+        False -> 1.0
+      }
     _ -> 1.0
   }
 }
@@ -215,20 +228,24 @@ fn obter_registro(
         quarentena_ate_ms: 0,
         recentes_ts: [],
         dia: agora_ms / dia_ms,
-        mensagens_no_dia: 0,
+        pontos_no_dia: 0.0,
+        avisado_limite_diario: False,
       )
   }
 }
 
-fn contagem_hoje(reg: RegistroChat, dia_atual: Int) -> Int {
+fn pontos_hoje(reg: RegistroChat, dia_atual: Int) -> Float {
   case reg.dia == dia_atual {
-    True -> reg.mensagens_no_dia
-    False -> 0
+    True -> reg.pontos_no_dia
+    False -> 0.0
   }
 }
 
-fn proxima_contagem_diaria(contagem: Int) -> Int {
-  int.min(contagem + 1, limite_diario_mensagens + 1)
+fn avisado_hoje(reg: RegistroChat, dia_atual: Int) -> Bool {
+  case reg.dia == dia_atual {
+    True -> reg.avisado_limite_diario
+    False -> False
+  }
 }
 
 fn formatar_alerta_quarentena(
@@ -299,19 +316,24 @@ pub fn avaliar_atrasada(
     )
     _ -> {
       let reg = obter_registro(estado, chat_id, agora_ms)
-      let contagem = contagem_hoje(reg, dia_atual)
-      let decisao = case contagem {
-        c if c < limite_diario_mensagens -> Permitido
-        c if c == limite_diario_mensagens -> AvisoLimite(aviso_limite_diario, 1)
+      let pontos = pontos_hoje(reg, dia_atual)
+      let avisado = avisado_hoje(reg, dia_atual)
+      let #(decisao, novos_pontos, novo_avisado) = case
+        pontos <. limite_diario_pontos,
+        avisado
+      {
+        True, _ -> #(Permitido, pontos +. 1.0, False)
+        False, False -> #(AvisoLimite(aviso_limite_diario, 1), pontos, True)
         // Acima do teto o usuário já foi avisado e não fez nada de errado:
         // descarte simples, sem virar incidente de quarentena.
-        _ -> Descartado
+        False, True -> #(Descartado, pontos, True)
       }
       let novo_reg =
         RegistroChat(
           ..reg,
           dia: dia_atual,
-          mensagens_no_dia: proxima_contagem_diaria(contagem),
+          pontos_no_dia: novos_pontos,
+          avisado_limite_diario: novo_avisado,
         )
       #(salvar_registro(estado, chat_id, novo_reg), decisao)
     }
@@ -445,7 +467,8 @@ fn avaliar_livre(
           quarentena_ate_ms: agora_ms + quarentena_strike3_ms,
           recentes_ts: novos_recentes,
           dia: reg.dia,
-          mensagens_no_dia: reg.mensagens_no_dia,
+          pontos_no_dia: reg.pontos_no_dia,
+          avisado_limite_diario: reg.avisado_limite_diario,
         )
       #(salvar_registro(estado, chat_id, novo_reg), Silenciado(Some(alerta)))
     }
@@ -458,25 +481,36 @@ fn avaliar_livre(
       // dívida couber; texto (o que conta para flood) segue a regra de sempre.
       let adiavel = !conta_flood && restante >=. 0.0 -. divida_maxima_tokens
       let dia_atual = agora_ms / dia_ms
-      let contagem = contagem_hoje(reg, dia_atual)
+      let pontos = pontos_hoje(reg, dia_atual)
+      let avisado = avisado_hoje(reg, dia_atual)
       // No teto, o aviso do teto (e depois o descarte) vale mesmo com o balde
       // vazio: passar do limite do dia não é motivo de strike.
-      let no_teto = contagem >= limite_diario_mensagens
+      let no_teto = pontos >=. limite_diario_pontos
 
       case restante >=. 0.0 || adiavel || no_teto {
         True -> {
-          let decisao = case contagem {
-            c if c < limite_diario_mensagens && restante >=. 0.0 -> Permitido
-            c if c < limite_diario_mensagens ->
+          let #(decisao, novos_pontos, novo_avisado) = case
+            no_teto,
+            avisado,
+            restante >=. 0.0
+          {
+            False, _, True -> #(Permitido, pontos +. peso, False)
+            False, _, False -> #(
               Adiar(
                 espera_ms: espera_para_saldar(restante),
                 avisar: tokens_recarregados >=. 0.0,
-              )
-            c if c == limite_diario_mensagens ->
-              AvisoLimite(aviso_limite_diario, 1)
+              ),
+              pontos +. peso,
+              False,
+            )
+            True, False, _ -> #(
+              AvisoLimite(aviso_limite_diario, 1),
+              pontos,
+              True,
+            )
             // Acima do teto o usuário já foi avisado e não fez nada de
             // errado: descarte simples, sem virar incidente de quarentena.
-            _ -> Descartado
+            True, True, _ -> #(Descartado, pontos, True)
           }
           // Acima do teto não consome token nem soma strike: só descarta.
           let tokens_restantes = case decisao {
@@ -491,7 +525,8 @@ fn avaliar_livre(
               quarentena_ate_ms: 0,
               recentes_ts: novos_recentes,
               dia: dia_atual,
-              mensagens_no_dia: proxima_contagem_diaria(contagem),
+              pontos_no_dia: novos_pontos,
+              avisado_limite_diario: novo_avisado,
             )
           #(salvar_registro(estado, chat_id, novo_reg), decisao)
         }
@@ -508,7 +543,8 @@ fn avaliar_livre(
               quarentena_ate_ms: 0,
               recentes_ts: novos_recentes,
               dia: reg.dia,
-              mensagens_no_dia: reg.mensagens_no_dia,
+              pontos_no_dia: reg.pontos_no_dia,
+              avisado_limite_diario: reg.avisado_limite_diario,
             )
           let #(novo_reg, decisao) = case novo_strike {
             1 -> {
@@ -615,7 +651,7 @@ pub fn limpar_inativos(
     chats: dict.filter(estado.chats, fn(_k, reg) {
       agora_ms < reg.quarentena_ate_ms
       || agora_ms - reg.ultimo_ts_ms < ttl_inatividade_ms
-      || { reg.dia == hoje && reg.mensagens_no_dia > 0 }
+      || { reg.dia == hoje && reg.pontos_no_dia >. 0.0 }
     }),
   )
 }
