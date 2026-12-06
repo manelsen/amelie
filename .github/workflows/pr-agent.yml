@@ -1,0 +1,61 @@
+name: PR Agent
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  issue_comment:
+    types: [created]
+
+# A new push supersedes the review still running for the previous one. Each
+# comment command gets its own group: GitHub keeps one pending run per group
+# and cancels the older one, so a shared group would drop queued commands.
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}-${{ github.event.comment.id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pr_agent_job:
+    # Skip events raised by bots (including PR-Agent itself). Comment commands
+    # spend the Anthropic key, so only PR comments from the owner, members and
+    # collaborators run them (in this personal repo, collaborators can push),
+    # and only comments that start with "/": ordinary discussion would
+    # otherwise take the queue.
+    # Fork PRs get no secrets, so they are skipped rather than failing.
+    if: >-
+      ${{ github.event.sender.type != 'Bot' && (
+        (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository) || (
+          github.event.issue.pull_request &&
+          startsWith(github.event.comment.body, '/') &&
+          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+        )
+      ) }}
+    runs-on: ubuntu-latest
+    # A hung run would otherwise hold a runner for six hours; a normal run
+    # takes a few minutes.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: PR Agent action step
+        # v0.50.0, pinned by commit.
+        uses: the-pr-agent/pr-agent@e673a02076ce09a4726c3d0c3cc85780e59ca52b
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANTHROPIC.KEY: ${{ secrets.ANTHROPIC_KEY }}
+          # Claude Opus 5.5 straight on the Anthropic API, Claude Sonnet 5.5 as
+          # fallback. Both have a 1M window and 128k max output.
+          config.model: "anthropic/claude-opus-5-5"
+          config.fallback_models: '["anthropic/claude-sonnet-5-5"]'
+          # Not in PR-Agent's built-in token table. max_model_tokens clamps
+          # every model (default 32k), so both caps are needed; the output cap
+          # comes out of the window.
+          config.custom_model_max_tokens: "1000000"
+          config.max_model_tokens: "1000000"
+          config.max_output_tokens: "128000"
+          github_action_config.auto_review: "true"
+          github_action_config.auto_describe: "false"
+          github_action_config.auto_improve: "true"
+          github_action_config.pr_actions: '["opened", "reopened", "ready_for_review", "synchronize"]'
