@@ -79,20 +79,27 @@ fn responder_com_ia(
 ) -> Result(Nil, Erro) {
   let texto_usuario = extrair_texto_usuario(msg)
   let blocos = portas.historico.obter_blocos(para) |> result.unwrap([])
-  let abertos_ids =
-    portas.historico.obter_turnos_abertos(para) |> result.unwrap([])
-  let turnos_abertos = case blocos, abertos_ids {
-    [], [] -> hist
-    _, _ -> list.map(abertos_ids, fn(par) { par.1 })
+  let turnos_abertos = case portas.historico.obter_turnos_abertos(para) {
+    Ok([]) ->
+      case blocos {
+        [] -> hist
+        _ -> []
+      }
+    Ok(abertos_ids) -> list.map(abertos_ids, fn(par) { par.1 })
+    Error(e) -> {
+      sistema.registrar_falha(
+        Error(e),
+        "Falha ao obter turnos abertos; usando histórico completo",
+      )
+      hist
+    }
   }
+  let limite_fts =
+    montador.max_blocos_fts_cauda + montador.max_blocos_recentes_prefixo
   let relevantes = case blocos {
     [] -> []
     _ ->
-      portas.historico.buscar_blocos(
-        para,
-        texto_usuario,
-        montador.max_blocos_fts_cauda,
-      )
+      portas.historico.buscar_blocos(para, texto_usuario, limite_fts)
       |> result.unwrap([])
   }
   let historico_ia =

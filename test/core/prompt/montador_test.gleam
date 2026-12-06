@@ -436,3 +436,25 @@ pub fn historico_com_blocos_mantem_prefixo_estavel_e_fts_na_cauda_test() {
   })
   |> should.be_false
 }
+
+pub fn historico_para_ia_corte_contiguo_sem_buracos_test() {
+  // Um turno grande no meio deve interromper o recorte em vez de pular e
+  // puxar turnos mais antigos menores (sem buracos nem fora de ordem).
+  let hist = [
+    mensagem.TurnoUsuario("antigo_curto"),
+    mensagem.TurnoAssistente("resp_antiga_curta"),
+    mensagem.TurnoUsuario("pergunta_meio"),
+    mensagem.TurnoAssistente(string.repeat("x", 15_990)),
+    mensagem.TurnoUsuario("recente_final"),
+    mensagem.TurnoAssistente("resp_final"),
+  ]
+  let recortado = montador.historico_para_ia(hist, 50)
+  let textos =
+    list.map(recortado, fn(t) {
+      case t {
+        mensagem.TurnoUsuario(s) | mensagem.TurnoAssistente(s) -> s
+      }
+    })
+  list.any(textos, fn(s) { s == "antigo_curto" }) |> should.be_false
+  list.any(textos, fn(s) { s == "recente_final" }) |> should.be_true
+}

@@ -1,5 +1,6 @@
 import adaptadores/historico_sqlite
 import dominio/mensagem.{TurnoAssistente, TurnoUsuario}
+import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/string
@@ -51,4 +52,34 @@ pub fn selar_agora_sela_bloco_quando_atinge_limiar_test() {
 
   // Todos os 10 turnos foram selados: nenhum turno aberto restante.
   hist.obter_turnos_abertos(chat) |> should.equal(Ok([]))
+}
+
+pub fn selar_se_necessario_evita_chamadas_concorrentes_duplicadas_test() {
+  use conn <- sqlight.with_connection("file:selador_trava?mode=memory")
+  let hist = historico_sqlite.criar(conn)
+  let chat = fixtures.id("selador_trava@c.us")
+
+  int.range(from: 1, to: 6, with: Nil, run: fn(_, i) {
+    let s = int.to_string(i)
+    let _ =
+      hist.adicionar(chat, [
+        TurnoUsuario("p" <> s),
+        TurnoAssistente("r" <> s),
+      ])
+    Nil
+  })
+
+  let chamadas = process.new_subject()
+  let gerar = fn(_) {
+    process.send(chamadas, Nil)
+    process.sleep(80)
+    Ok("Resumo único")
+  }
+
+  selador_bloco.selar_se_necessario(chat, hist, gerar)
+  selador_bloco.selar_se_necessario(chat, hist, gerar)
+
+  // Apenas 1 chamada de LLM deve ocorrer; a segunda encontra a trava ocupada.
+  process.receive(chamadas, 1000) |> should.be_ok
+  process.receive(chamadas, 200) |> should.be_error
 }
