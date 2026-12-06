@@ -32,6 +32,10 @@ fn historico_capturar(ref: Subject(Turno)) -> HistoricoPorta {
       Ok(Nil)
     },
     limpar: fn(_) { Ok(Nil) },
+    obter_blocos: fn(_) { Ok([]) },
+    salvar_bloco: fn(_, _, _, _) { Ok(Nil) },
+    buscar_blocos: fn(_, _, _) { Ok([]) },
+    obter_turnos_abertos: fn(_) { Ok([]) },
   )
 }
 

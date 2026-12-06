@@ -87,3 +87,57 @@ pub fn lista_vazia_nao_grava_nada_test() {
   porta.adicionar(chat, []) |> should.be_ok
   porta.obter(chat) |> should.equal(Ok([]))
 }
+
+pub fn blocos_resumo_turnos_abertos_e_busca_fts5_test() {
+  use conn <- sqlight.with_connection("file:hist_fts5?mode=memory")
+  let porta = historico_sqlite.criar(conn)
+  let chat = fixtures.id("chat_fts@c.us")
+  let outro = fixtures.id("chat_outro_fts@c.us")
+
+  porta.adicionar(chat, [
+    TurnoUsuario("Oi, quero estudar frações equivalentes."),
+    TurnoAssistente("Claro, vamos começar com exemplos de frações."),
+    TurnoUsuario("E depois vamos revisar história do Brasil."),
+    TurnoAssistente("Combinado!"),
+  ])
+  |> should.be_ok
+
+  let assert Ok(abertos1) = porta.obter_turnos_abertos(chat)
+  list.length(abertos1) |> should.equal(4)
+  let assert Ok(#(id1, _)) = list.first(abertos1)
+  let assert Ok(#(id2, _)) = list.drop(abertos1, 1) |> list.first
+
+  // Sela bloco 1 cobrindo os 2 primeiros turnos.
+  porta.salvar_bloco(
+    chat,
+    id1,
+    id2,
+    "Estudo de matemática sobre frações equivalentes e simplificação.",
+  )
+  |> should.be_ok
+
+  // Selagem duplicada com mesmo turno_fim_id é idempotente.
+  porta.salvar_bloco(chat, id1, id2, "Duplicado ignorado") |> should.be_ok
+  let assert Ok(blocos) = porta.obter_blocos(chat)
+  list.length(blocos) |> should.equal(1)
+
+  // Só os 2 turnos posteriores seguem abertos.
+  let assert Ok(abertos2) = porta.obter_turnos_abertos(chat)
+  list.length(abertos2) |> should.equal(2)
+
+  // Sela bloco em outro chat para garantir isolamento.
+  porta.salvar_bloco(outro, 1, 2, "Frações equivalentes em outro chat.")
+  |> should.be_ok
+
+  // Busca FTS5 sem acento ("fracoes") encontra só o bloco do chat certo.
+  let assert Ok(encontrados) =
+    porta.buscar_blocos(chat, "como faz fracoes?! \"AND\" *", 2)
+  list.length(encontrados) |> should.equal(1)
+  let assert Ok(primeiro) = list.first(encontrados)
+  primeiro.indice_bloco |> should.equal(1)
+
+  // Limpar apaga histórico, blocos e índice FTS5.
+  porta.limpar(chat) |> should.be_ok
+  porta.obter_blocos(chat) |> should.equal(Ok([]))
+  porta.buscar_blocos(chat, "fracoes", 2) |> should.equal(Ok([]))
+}
