@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -65,36 +66,32 @@ func (b *Bridge) handleSend(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if b.pacer != nil {
-		if err := b.pacer.waitTurn(r.Context()); err != nil {
+	err = b.pacer.run(r.Context(), func() error {
+		if c := b.wa(); c != nil {
+			if req.QuotedMessageID != "" && req.QuotedSender != "" {
+				if senderJID, parseErr := types.ParseJID(req.QuotedSender); parseErr == nil {
+					_ = c.MarkRead(r.Context(), []types.MessageID{req.QuotedMessageID}, time.Now(), jid, senderJID)
+				}
+			}
+			_ = c.SendChatPresence(r.Context(), jid, types.ChatPresenceComposing, types.ChatPresenceMediaText)
+			if err := b.pacer.sleepComposing(r.Context()); err != nil {
+				return err
+			}
+		}
+		if err := r.Context().Err(); err != nil {
+			return err
+		}
+		_, sendErr := b.sendMessageWithRetry(r.Context(), jid, msg)
+		return sendErr
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || r.Context().Err() != nil {
 			writeAPIError(w, http.StatusRequestTimeout, APIError{
 				Code:    "send_cancelled",
-				Message: "envio cancelado enquanto aguardava cadência",
+				Message: "envio cancelado antes de concluir",
 			})
 			return
 		}
-	}
-
-	if c := b.wa(); c != nil {
-		if req.QuotedMessageID != "" && req.QuotedSender != "" {
-			if senderJID, parseErr := types.ParseJID(req.QuotedSender); parseErr == nil {
-				_ = c.MarkRead(r.Context(), []types.MessageID{req.QuotedMessageID}, time.Now(), jid, senderJID)
-			}
-		}
-		_ = c.SendChatPresence(r.Context(), jid, types.ChatPresenceComposing, types.ChatPresenceMediaText)
-		if b.pacer != nil {
-			if err := b.pacer.sleepComposing(r.Context()); err != nil {
-				writeAPIError(w, http.StatusRequestTimeout, APIError{
-					Code:    "send_cancelled",
-					Message: "envio cancelado durante sinal de digitação",
-				})
-				return
-			}
-		}
-	}
-
-	_, err = b.sendMessageWithRetry(jid, msg)
-	if err != nil {
 		log.Printf("Erro ao enviar mensagem: %v\n", err)
 		b.writeWhatsAppOperationError(w, "send", "falha ao enviar mensagem", err)
 		return
@@ -103,15 +100,27 @@ func (b *Bridge) handleSend(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (b *Bridge) sendMessageWithRetry(jid types.JID, msg *waProto.Message) (any, error) {
+func (b *Bridge) sendMessageWithRetry(ctx context.Context, jid types.JID, msg *waProto.Message) (any, error) {
 	var lastErr error
 	for attempt := 0; attempt < 5; attempt++ {
-		if attempt > 0 {
-			time.Sleep(time.Duration(attempt*100) * time.Millisecond)
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		result, err := b.wa().SendMessage(context.Background(), jid, msg)
+		if attempt > 0 {
+			timer := time.NewTimer(time.Duration(attempt*100) * time.Millisecond)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			}
+		}
+		result, err := b.wa().SendMessage(ctx, jid, msg)
 		if err == nil {
 			return result, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
 		// Retry only on SQLITE_BUSY (code 5)
 		if !strings.Contains(err.Error(), "database is locked") &&
@@ -168,18 +177,18 @@ func (b *Bridge) handleReact(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	if b.pacer != nil {
-		if err := b.pacer.waitTurn(r.Context()); err != nil {
+	err = b.pacer.run(r.Context(), func() error {
+		_, sendErr := b.sendMessageWithRetry(r.Context(), chatJID, msg)
+		return sendErr
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || r.Context().Err() != nil {
 			writeAPIError(w, http.StatusRequestTimeout, APIError{
 				Code:    "react_cancelled",
-				Message: "reação cancelada enquanto aguardava cadência",
+				Message: "reação cancelada antes de concluir",
 			})
 			return
 		}
-	}
-
-	_, err = b.sendMessageWithRetry(chatJID, msg)
-	if err != nil {
 		log.Printf("Erro ao enviar reação: %v\n", err)
 		b.writeWhatsAppOperationError(w, "react", "falha ao enviar reação", err)
 		return

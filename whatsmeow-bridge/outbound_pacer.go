@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"math/rand/v2"
-	"sync"
 	"time"
 )
 
@@ -11,7 +10,7 @@ import (
 // (/send e /react), impedindo rajadas simultâneas que disparam banimento
 // automático da Meta.
 type outboundPacer struct {
-	mu             sync.Mutex
+	sem            chan struct{}
 	lastSent       time.Time
 	minGap         time.Duration
 	maxJitter      time.Duration
@@ -20,23 +19,33 @@ type outboundPacer struct {
 
 func newOutboundPacer(minGap, maxJitter, composingDelay time.Duration) *outboundPacer {
 	return &outboundPacer{
+		sem:            make(chan struct{}, 1),
 		minGap:         minGap,
 		maxJitter:      maxJitter,
 		composingDelay: composingDelay,
 	}
 }
 
-// waitTurn aguarda a vez respeitando minGap + jitter aleatório. Se o contexto
-// da requisição HTTP expirar ou for cancelado, retorna imediatamente sem
-// avançar lastSent (evitando envios duplicados).
-func (p *outboundPacer) waitTurn(ctx context.Context) error {
-	if p == nil || (p.minGap <= 0 && p.maxJitter <= 0) {
+// run serializa a execução de fn respeitando minGap + jitter aleatório medidos
+// a partir do término da operação anterior. Se o contexto da requisição HTTP
+// expirar enquanto aguarda a fila ou a cadência, retorna ctx.Err() sem executar
+// fn e sem avançar lastSent (evitando envios duplicados após timeout).
+func (p *outboundPacer) run(ctx context.Context, fn func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if p == nil {
+		return fn()
+	}
+
+	select {
+	case p.sem <- struct{}{}:
+		defer func() { <-p.sem }()
+	case <-ctx.Done():
 		return ctx.Err()
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
 
-	if !p.lastSent.IsZero() {
+	if !p.lastSent.IsZero() && (p.minGap > 0 || p.maxJitter > 0) {
 		gap := p.minGap
 		if p.maxJitter > 0 {
 			gap += time.Duration(rand.Int64N(int64(p.maxJitter) + 1))
@@ -52,8 +61,14 @@ func (p *outboundPacer) waitTurn(ctx context.Context) error {
 			}
 		}
 	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	err := fn()
 	p.lastSent = time.Now()
-	return nil
+	return err
 }
 
 // sleepComposing aguarda um intervalo humano curto após sinalizar "digitando...".

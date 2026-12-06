@@ -11,6 +11,7 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import gleam/set
+import gleam/string
 import logging
 import portas/mensageiro_porta.{type MensageiroPorta}
 import portas/ponte_porta.{type PontePorta}
@@ -253,7 +254,7 @@ fn processar_pendentes(state: Estado) -> Estado {
         False -> #(False, None)
       }
       let chip_trocou = case state.ultimo_telefone, tel_atual {
-        Some(ant), Some(atual) -> ant != atual
+        Some(ant), Some(atual) -> !mesmo_telefone(ant, atual)
         _, _ -> False
       }
       let novo_ultimo = case tel_atual {
@@ -277,7 +278,7 @@ fn processar_pendentes(state: Estado) -> Estado {
                   acc
                 }
                 id_chat.CanalWhatsapp, True -> {
-                  case chip_trocou || transacao_de_outro_chip(tx, tel_atual) {
+                  case deve_descartar_por_chip(tx, tel_atual, chip_trocou) {
                     True -> {
                       descartar_por_troca_de_chip(state, tx)
                       acc
@@ -323,11 +324,58 @@ fn status_whatsapp(state: Estado) -> #(Bool, Option(String)) {
   }
 }
 
-fn transacao_de_outro_chip(tx: t.Transacao, tel_atual: Option(String)) -> Bool {
+/// Compara dois números de telefone ignorando máscara (+, espaços, hífens)
+/// e tratando a equivalência do 9º dígito para celulares brasileiros (DDI 55).
+pub fn mesmo_telefone(a: String, b: String) -> Bool {
+  let na = normalizar_telefone(a)
+  let nb = normalizar_telefone(b)
+  na != "" && na == nb
+}
+
+fn normalizar_telefone(tel: String) -> String {
+  let digitos =
+    tel
+    |> string.to_graphemes
+    |> list.filter(fn(c) {
+      case c {
+        "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" -> True
+        _ -> False
+      }
+    })
+    |> string.concat
+  case string.starts_with(digitos, "55") && string.length(digitos) == 12 {
+    False -> digitos
+    True -> {
+      let ddd_str = string.slice(digitos, 2, 2)
+      let primeiro_local = string.slice(digitos, 4, 1)
+      let ddd_valido = case int.parse(ddd_str) {
+        Ok(ddd) -> ddd >= 11 && ddd <= 99
+        Error(_) -> False
+      }
+      let celular_br = case primeiro_local {
+        "6" | "7" | "8" | "9" -> True
+        _ -> False
+      }
+      case ddd_valido && celular_br {
+        True -> "55" <> ddd_str <> "9" <> string.slice(digitos, 4, 8)
+        False -> digitos
+      }
+    }
+  }
+}
+
+fn deve_descartar_por_chip(
+  tx: t.Transacao,
+  tel_atual: Option(String),
+  chip_trocou: Bool,
+) -> Bool {
   case tel_atual {
-    Some(atual) ->
-      tx.remetente != "" && tx.remetente != "bot" && tx.remetente != atual
     None -> False
+    Some(atual) ->
+      case tx.remetente {
+        "" | "bot" -> chip_trocou
+        remetente -> !mesmo_telefone(remetente, atual)
+      }
   }
 }
 
