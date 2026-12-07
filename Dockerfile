@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/root/.cache/ccache \
 # Stage 3: Imagem final — mesma base Erlang do builder (evita mismatch de OTP)
 FROM ghcr.io/gleam-lang/gleam:v1.19.2-erlang-alpine
 
-RUN apk add --no-cache sqlite-libs ca-certificates python3 py3-pillow ffmpeg libwebp-tools su-exec \
+RUN apk add --no-cache sqlite-libs ca-certificates tzdata python3 py3-pillow ffmpeg libwebp-tools su-exec \
     && addgroup -S amelie \
     && adduser -S -D -H -G amelie -h /app amelie
 
