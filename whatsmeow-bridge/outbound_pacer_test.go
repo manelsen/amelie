@@ -6,6 +6,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.mau.fi/whatsmeow/proto/waCompanionReg"
+	"go.mau.fi/whatsmeow/store"
 )
 
 func TestOutboundPacerEnforcesMinGapAfterCompletion(t *testing.T) {
@@ -109,5 +112,39 @@ func TestOutboundPacerPreCancelledContextNeverRunsFn(t *testing.T) {
 	}
 	if ran.Load() {
 		t.Fatal("fn não deveria ser executada para contexto já cancelado")
+	}
+}
+
+func TestOutboundPacerComposingDurationScalesWithTextLength(t *testing.T) {
+	pZero := newOutboundPacer(0, 0, 0)
+	if got := pZero.composingDuration(285); got != 0 {
+		t.Fatalf("composingDuration(285) com delay 0 = %v, want 0", got)
+	}
+
+	p := newOutboundPacer(2*time.Second, 0, 1500*time.Millisecond)
+
+	short := p.composingDuration(0)
+	if short < 1500*time.Millisecond || short > 2250*time.Millisecond {
+		t.Fatalf("composingDuration(0) = %v fora de [1.5s, 2.25s]", short)
+	}
+
+	welcome := p.composingDuration(285)
+	if welcome < 3780*time.Millisecond || welcome > 4530*time.Millisecond {
+		t.Fatalf("composingDuration(285) = %v fora de [3.78s, 4.53s]", welcome)
+	}
+
+	huge := p.composingDuration(2000)
+	if huge < 4000*time.Millisecond || huge > 4750*time.Millisecond {
+		t.Fatalf("composingDuration(2000) = %v fora de [4.0s, 4.75s]", huge)
+	}
+}
+
+func TestConfigureDeviceProps(t *testing.T) {
+	configureDeviceProps()
+	if got := store.DeviceProps.GetOs(); got != "Linux" {
+		t.Fatalf("DeviceProps.Os = %q, want Linux", got)
+	}
+	if got := store.DeviceProps.GetPlatformType(); got != waCompanionReg.DeviceProps_CHROME {
+		t.Fatalf("DeviceProps.PlatformType = %v, want CHROME", got)
 	}
 }

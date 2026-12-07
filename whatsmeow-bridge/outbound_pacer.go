@@ -71,12 +71,34 @@ func (p *outboundPacer) run(ctx context.Context, fn func() error) error {
 	return err
 }
 
-// sleepComposing aguarda um intervalo humano curto após sinalizar "digitando...".
-func (p *outboundPacer) sleepComposing(ctx context.Context) error {
+// composingDuration calcula uma pausa de "digitando..." proporcional ao tamanho
+// do texto com jitter aleatório, evitando respostas instantâneas de centenas de
+// caracteres por segundo. Retorna 0 quando composingDelay <= 0.
+func (p *outboundPacer) composingDuration(textLen int) time.Duration {
 	if p == nil || p.composingDelay <= 0 {
+		return 0
+	}
+	base := p.composingDelay
+	extra := time.Duration(max(0, textLen)) * 8 * time.Millisecond
+	maxExtra := min(2500*time.Millisecond, base*2)
+	if extra > maxExtra {
+		extra = maxExtra
+	}
+	jitterMax := min(800*time.Millisecond, base/2)
+	var jitter time.Duration
+	if jitterMax > 0 {
+		jitter = time.Duration(rand.Int64N(int64(jitterMax) + 1))
+	}
+	return base + extra + jitter
+}
+
+// sleepComposing aguarda um intervalo humano proporcional ao texto após sinalizar "digitando...".
+func (p *outboundPacer) sleepComposing(ctx context.Context, textLen int) error {
+	d := p.composingDuration(textLen)
+	if d <= 0 {
 		return ctx.Err()
 	}
-	timer := time.NewTimer(p.composingDelay)
+	timer := time.NewTimer(d)
 	select {
 	case <-timer.C:
 		return nil

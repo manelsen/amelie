@@ -16,7 +16,7 @@ type Config struct {
 	BotPhone               string        // Número para Pairing Code (opcional, ativa Pairing Code se definido)
 	OutboundMinInterval    time.Duration // Intervalo mínimo entre envios (default: 2000ms)
 	OutboundMaxJitter      time.Duration // Jitter aleatório máximo (default: 1500ms)
-	OutboundComposingDelay time.Duration // Pausa de "digitando..." antes de /send (default: 800ms)
+	OutboundComposingDelay time.Duration // Pausa base de "digitando..." antes de /send (default: 1500ms)
 }
 
 func configFromEnv() Config {
@@ -29,7 +29,7 @@ func configFromEnv() Config {
 		BotPhone:               getEnv("MOBILE_NUMBER", ""),
 		OutboundMinInterval:    getEnvDurationMs("OUTBOUND_MIN_INTERVAL_MS", 2000),
 		OutboundMaxJitter:      getEnvDurationMs("OUTBOUND_MAX_JITTER_MS", 1500),
-		OutboundComposingDelay: getEnvDurationMs("OUTBOUND_COMPOSING_MS", 800),
+		OutboundComposingDelay: getEnvDurationMs("OUTBOUND_COMPOSING_MS", 1500),
 	}
 }
 
