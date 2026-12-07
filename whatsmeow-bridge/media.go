@@ -18,25 +18,90 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
+type mediaDownloadStatus int
+
+const (
+	mediaDownloadOK mediaDownloadStatus = iota
+	mediaDownloadTooLarge
+	mediaDownloadRetryPending
+	mediaDownloadFailed
+)
+
+var mediaRetryFallbackDelay = 12 * time.Second
+
 type mediaRetryPending struct {
 	event           *events.Message
 	kind            string
 	mediaKey        []byte
 	applyDirectPath func(string)
+	hasFallback     bool
+	fallback        IncomingWebhook
+}
+
+func mediaUnavailablePayload(payload IncomingWebhook, text string) IncomingWebhook {
+	fallback := payload
+	fallback.Tipo = "midia_indisponivel"
+	fallback.Mime = ""
+	fallback.Dados = ""
+	fallback.Caminho = ""
+	fallback.Legenda = ""
+	fallback.Text = text
+	return fallback
+}
+
+func mediaKindLabel(kind string) string {
+	switch kind {
+	case "imagem":
+		return "essa imagem"
+	case "audio":
+		return "esse áudio"
+	case "video":
+		return "esse vídeo"
+	case "documento":
+		return "esse documento"
+	case "figurinha":
+		return "essa figurinha"
+	default:
+		return "essa mídia"
+	}
+}
+
+func mediaTooLargeText(kind string, declaredBytes uint64) string {
+	label := mediaKindLabel(kind)
+	if declaredBytes > 0 {
+		mb := (declaredBytes + (1 << 20) - 1) / (1 << 20)
+		return fmt.Sprintf(
+			"Não consegui baixar %s do WhatsApp: o limite suportado é de 50 MB (este arquivo tem cerca de %d MB). Se puder, envie uma versão menor.",
+			label,
+			mb,
+		)
+	}
+	return fmt.Sprintf(
+		"Não consegui baixar %s do WhatsApp: o arquivo ultrapassa o limite suportado de 50 MB. Se puder, envie uma versão menor.",
+		label,
+	)
+}
+
+func mediaDownloadFailedText(kind string) string {
+	return fmt.Sprintf(
+		"Não consegui baixar %s do WhatsApp (o arquivo chegou indisponível ou corrompido). Pode reenviar?",
+		mediaKindLabel(kind),
+	)
 }
 
 func (b *Bridge) downloadMediaBytes(
+	payload IncomingWebhook,
 	evt *events.Message,
 	kind string,
 	mime string,
 	fileName string,
 	msg whatsmeow.DownloadableMessage,
 	applyDirectPath func(string),
-) ([]byte, bool) {
+) ([]byte, mediaDownloadStatus) {
 	// O tamanho declarado pode mentir; o limitedFile é que limita de fato.
 	if declaredMediaTooLarge(msg) {
 		log.Printf("%s recusado antes do download: tamanho declarado acima de 50 MiB", kind)
-		return nil, false
+		return nil, mediaDownloadTooLarge
 	}
 	type resultado struct {
 		data []byte
@@ -54,46 +119,56 @@ func (b *Bridge) downloadMediaBytes(
 	data, err := r.data, r.err
 	if errors.Is(err, errMediaTooLarge) {
 		log.Printf("%s descartado: download passou de 50 MiB", kind)
-		return nil, false
+		return nil, mediaDownloadTooLarge
 	}
 	if err == nil {
 		if len(data) == 0 {
 			log.Printf("%s vazio recebido do WhatsApp: chat=%s mime=%s arquivo=%q", kind, maskID(evt.Info.Chat.String()), mime, fileName)
-			return nil, false
+			return nil, mediaDownloadFailed
 		}
-		return data, true
+		b.clearMediaRetryState(evt.Info.Chat, evt.Info.ID)
+		return data, mediaDownloadOK
 	}
 
 	if shouldRequestMediaRetry(err) {
-		if retryErr := b.requestMediaRetry(evt, kind, msg.GetMediaKey(), applyDirectPath); retryErr != nil {
+		var fbPtr *IncomingWebhook
+		if kind != "figurinha" {
+			fb := mediaUnavailablePayload(payload, mediaDownloadFailedText(kind))
+			fbPtr = &fb
+		}
+		if retryErr := b.requestMediaRetry(evt, kind, msg.GetMediaKey(), applyDirectPath, fbPtr); retryErr != nil {
 			log.Printf("Falha ao solicitar media retry para %s: chat=%s mime=%s arquivo=%q erro_download=%v erro_retry=%v", kind, maskID(evt.Info.Chat.String()), mime, fileName, err, retryErr)
 			b.clearMediaRetryState(evt.Info.Chat, evt.Info.ID)
-		} else {
-			log.Printf("Media retry solicitado para %s: chat=%s mime=%s arquivo=%q erro_download=%v", kind, maskID(evt.Info.Chat.String()), mime, fileName, err)
+			return nil, mediaDownloadFailed
 		}
-		return nil, false
+		log.Printf("Media retry solicitado para %s: chat=%s mime=%s arquivo=%q erro_download=%v", kind, maskID(evt.Info.Chat.String()), mime, fileName, err)
+		if fbPtr != nil {
+			b.scheduleMediaUnavailableFallback(*fbPtr, evt.Info.Chat, evt.Info.ID)
+		}
+		return nil, mediaDownloadRetryPending
 	}
 
 	// Se for erro de conexão ou timeout curto, não insiste 15s
 	if strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), "context deadline exceeded") {
 		log.Printf("Download de %s abortado rapidamente: chat=%s mime=%s arquivo=%q erro=%v", kind, maskID(evt.Info.Chat.String()), mime, fileName, err)
-		return nil, false
+		return nil, mediaDownloadFailed
 	}
 
 	log.Printf("Falha ao baixar %s do WhatsApp: chat=%s mime=%s arquivo=%q erro=%v", kind, maskID(evt.Info.Chat.String()), mime, fileName, err)
-	return nil, false
+	return nil, mediaDownloadFailed
 }
 
 func (b *Bridge) downloadStickerBytes(
+	payload IncomingWebhook,
 	evt *events.Message,
 	mime string,
 	sticker *waProto.StickerMessage,
 	applyDirectPath func(string),
-) ([]byte, bool) {
+) ([]byte, mediaDownloadStatus) {
 	if sticker.GetDirectPath() != "" {
 		if declaredMediaTooLarge(sticker) {
 			log.Printf("figurinha recusada antes do download: tamanho declarado acima de 50 MiB")
-			return nil, false
+			return nil, mediaDownloadTooLarge
 		}
 		type resultado struct {
 			data []byte
@@ -120,20 +195,21 @@ func (b *Bridge) downloadStickerBytes(
 		data, err := r.data, r.err
 		if errors.Is(err, errMediaTooLarge) {
 			log.Printf("figurinha descartada: download passou de 50 MiB")
-			return nil, false
+			return nil, mediaDownloadTooLarge
 		}
 		if err == nil {
 			if len(data) == 0 {
 				log.Printf("figurinha vazia recebida do WhatsApp com mms-type=sticker: chat=%s mime=%s", maskID(evt.Info.Chat.String()), mime)
-				return nil, false
+				return nil, mediaDownloadFailed
 			}
 			log.Printf("Figurinha baixada com mms-type=sticker: chat=%s mensagem=%s bytes=%d", maskID(evt.Info.Chat.String()), evt.Info.ID, len(data))
-			return data, true
+			b.clearMediaRetryState(evt.Info.Chat, evt.Info.ID)
+			return data, mediaDownloadOK
 		}
 		log.Printf("Falha ao baixar figurinha com mms-type=sticker: chat=%s mensagem=%s mime=%s erro=%v", maskID(evt.Info.Chat.String()), evt.Info.ID, mime, err)
 	}
 
-	return b.downloadMediaBytes(evt, "figurinha", mime, "", sticker, applyDirectPath)
+	return b.downloadMediaBytes(payload, evt, "figurinha", mime, "", sticker, applyDirectPath)
 }
 
 func mediaDownloadTimeout(kind string, declaredBytes uint64) time.Duration {
@@ -159,6 +235,7 @@ func (b *Bridge) requestMediaRetry(
 	kind string,
 	mediaKey []byte,
 	applyDirectPath func(string),
+	fallback *IncomingWebhook,
 ) error {
 	if len(mediaKey) == 0 {
 		return fmt.Errorf("media key ausente")
@@ -166,18 +243,24 @@ func (b *Bridge) requestMediaRetry(
 
 	key := mediaRetryKey(evt.Info.Chat, evt.Info.ID)
 
+	entry := mediaRetryPending{
+		event:           evt,
+		kind:            kind,
+		mediaKey:        mediaKey,
+		applyDirectPath: applyDirectPath,
+	}
+	if fallback != nil {
+		entry.hasFallback = true
+		entry.fallback = *fallback
+	}
+
 	b.retryMu.Lock()
 	if b.mediaRetryAttempts[key] >= 1 {
 		b.retryMu.Unlock()
 		return fmt.Errorf("media retry ja tentado para a mensagem %s", evt.Info.ID)
 	}
 	b.mediaRetryAttempts[key] = 1
-	b.pendingMediaRetries[key] = mediaRetryPending{
-		event:           evt,
-		kind:            kind,
-		mediaKey:        mediaKey,
-		applyDirectPath: applyDirectPath,
-	}
+	b.pendingMediaRetries[key] = entry
 	b.retryMu.Unlock()
 
 	if err := b.wa().SendMediaRetryReceipt(context.Background(), &evt.Info, mediaKey); err != nil {
@@ -186,6 +269,23 @@ func (b *Bridge) requestMediaRetry(
 	}
 
 	return nil
+}
+
+func (b *Bridge) scheduleMediaUnavailableFallback(
+	fallback IncomingWebhook,
+	chat types.JID,
+	messageID types.MessageID,
+) {
+	go func() {
+		time.Sleep(mediaRetryFallbackDelay)
+		if !b.takePendingMediaRetry(chat, messageID) {
+			return
+		}
+		log.Printf("Media retry não respondeu; avisando usuário: chat=%s mensagem=%s", maskID(chat.String()), messageID)
+		if err := b.enqueueAndDeliver(fallback); err != nil {
+			log.Printf("Erro ao enfileirar aviso de mídia indisponível: chat=%s mensagem=%s erro=%v", maskID(chat.String()), messageID, err)
+		}
+	}()
 }
 
 func (b *Bridge) handleMediaRetry(evt *events.MediaRetry) {
@@ -203,16 +303,27 @@ func (b *Bridge) handleMediaRetry(evt *events.MediaRetry) {
 		return
 	}
 
+	deliverFallback := func() {
+		if !pending.hasFallback {
+			return
+		}
+		if err := b.enqueueAndDeliver(pending.fallback); err != nil {
+			log.Printf("Erro ao enfileirar aviso de falha de %s após media retry: chat=%s mensagem=%s erro=%v", pending.kind, maskID(evt.ChatID.String()), evt.MessageID, err)
+		}
+	}
+
 	retryData, err := whatsmeow.DecryptMediaRetryNotification(evt, pending.mediaKey)
 	if err != nil {
 		log.Printf("Falha ao descriptografar media retry de %s: chat=%s mensagem=%s erro=%v", pending.kind, maskID(evt.ChatID.String()), evt.MessageID, err)
 		b.clearMediaRetryState(evt.ChatID, evt.MessageID)
+		deliverFallback()
 		return
 	}
 
 	if retryData.GetResult() != waMmsRetry.MediaRetryNotification_SUCCESS {
 		log.Printf("Media retry sem sucesso para %s: chat=%s mensagem=%s resultado=%v", pending.kind, maskID(evt.ChatID.String()), evt.MessageID, retryData.GetResult())
 		b.clearMediaRetryState(evt.ChatID, evt.MessageID)
+		deliverFallback()
 		return
 	}
 
@@ -220,6 +331,7 @@ func (b *Bridge) handleMediaRetry(evt *events.MediaRetry) {
 	if directPath == "" {
 		log.Printf("Media retry sem directPath para %s: chat=%s mensagem=%s", pending.kind, maskID(evt.ChatID.String()), evt.MessageID)
 		b.clearMediaRetryState(evt.ChatID, evt.MessageID)
+		deliverFallback()
 		return
 	}
 
@@ -261,6 +373,7 @@ func shouldRequestMediaRetry(err error) bool {
 	return errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) ||
+		errors.Is(err, whatsmeow.ErrInvalidMediaHMAC) ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		isDNSNotFound(err)
 }

@@ -66,11 +66,12 @@ func (b *Bridge) processMessage(evt *events.Message) {
 		payload.Tipo = "imagem"
 		payload.Mime = img.GetMimetype()
 		payload.Legenda = img.GetCaption()
-		data, ok := b.downloadMediaBytes(evt, "imagem", payload.Mime, "", img, func(path string) {
+		data, status := b.downloadMediaBytes(payload, evt, "imagem", payload.Mime, "", img, func(path string) {
 			img.URL = nil
 			img.DirectPath = proto.String(path)
 		})
-		if !ok {
+		if status != mediaDownloadOK {
+			b.handleMediaDownloadFailure(payload, evt, "imagem", declaredMediaBytes(img), status)
 			return
 		}
 		if !b.attachMediaFile(&payload, "imagem", "", data) {
@@ -79,11 +80,12 @@ func (b *Bridge) processMessage(evt *events.Message) {
 	} else if aud := evt.Message.GetAudioMessage(); aud != nil {
 		payload.Tipo = "audio"
 		payload.Mime = aud.GetMimetype()
-		data, ok := b.downloadMediaBytes(evt, "audio", payload.Mime, "", aud, func(path string) {
+		data, status := b.downloadMediaBytes(payload, evt, "audio", payload.Mime, "", aud, func(path string) {
 			aud.URL = nil
 			aud.DirectPath = proto.String(path)
 		})
-		if !ok {
+		if status != mediaDownloadOK {
+			b.handleMediaDownloadFailure(payload, evt, "audio", declaredMediaBytes(aud), status)
 			return
 		}
 		if !b.attachMediaFile(&payload, "audio", "", data) {
@@ -99,11 +101,12 @@ func (b *Bridge) processMessage(evt *events.Message) {
 			payload.Tipo = "imagem"
 			payload.Mime = mime
 			payload.Legenda = doc.GetCaption()
-			data, ok := b.downloadMediaBytes(evt, "imagem", mime, fileName, doc, func(path string) {
+			data, status := b.downloadMediaBytes(payload, evt, "imagem", mime, fileName, doc, func(path string) {
 				doc.URL = nil
 				doc.DirectPath = proto.String(path)
 			})
-			if !ok {
+			if status != mediaDownloadOK {
+				b.handleMediaDownloadFailure(payload, evt, "imagem", declaredMediaBytes(doc), status)
 				return
 			}
 			if !b.attachMediaFile(&payload, "imagem", "", data) {
@@ -112,11 +115,12 @@ func (b *Bridge) processMessage(evt *events.Message) {
 		case "audio":
 			payload.Tipo = "audio"
 			payload.Mime = mime
-			data, ok := b.downloadMediaBytes(evt, "audio", mime, fileName, doc, func(path string) {
+			data, status := b.downloadMediaBytes(payload, evt, "audio", mime, fileName, doc, func(path string) {
 				doc.URL = nil
 				doc.DirectPath = proto.String(path)
 			})
-			if !ok {
+			if status != mediaDownloadOK {
+				b.handleMediaDownloadFailure(payload, evt, "audio", declaredMediaBytes(doc), status)
 				return
 			}
 			if !b.attachMediaFile(&payload, "audio", "", data) {
@@ -126,11 +130,12 @@ func (b *Bridge) processMessage(evt *events.Message) {
 			payload.Tipo = "video"
 			payload.Mime = mime
 			payload.Legenda = doc.GetCaption()
-			data, ok := b.downloadMediaBytes(evt, "video", mime, fileName, doc, func(path string) {
+			data, status := b.downloadMediaBytes(payload, evt, "video", mime, fileName, doc, func(path string) {
 				doc.URL = nil
 				doc.DirectPath = proto.String(path)
 			})
-			if !ok {
+			if status != mediaDownloadOK {
+				b.handleMediaDownloadFailure(payload, evt, "video", declaredMediaBytes(doc), status)
 				return
 			}
 			if !b.attachMediaFile(&payload, "video", ".mp4", data) {
@@ -141,11 +146,12 @@ func (b *Bridge) processMessage(evt *events.Message) {
 			payload.Mime = mime
 			payload.Text = fileName
 			payload.Legenda = doc.GetCaption()
-			data, ok := b.downloadMediaBytes(evt, "documento", mime, fileName, doc, func(path string) {
+			data, status := b.downloadMediaBytes(payload, evt, "documento", mime, fileName, doc, func(path string) {
 				doc.URL = nil
 				doc.DirectPath = proto.String(path)
 			})
-			if !ok {
+			if status != mediaDownloadOK {
+				b.handleMediaDownloadFailure(payload, evt, "documento", declaredMediaBytes(doc), status)
 				return
 			}
 			if !b.attachMediaFile(&payload, "documento", "", data) {
@@ -156,11 +162,12 @@ func (b *Bridge) processMessage(evt *events.Message) {
 		payload.Tipo = "video"
 		payload.Mime = vid.GetMimetype()
 		payload.Legenda = vid.GetCaption()
-		data, ok := b.downloadMediaBytes(evt, "video", payload.Mime, "", vid, func(path string) {
+		data, status := b.downloadMediaBytes(payload, evt, "video", payload.Mime, "", vid, func(path string) {
 			vid.URL = nil
 			vid.DirectPath = proto.String(path)
 		})
-		if !ok {
+		if status != mediaDownloadOK {
+			b.handleMediaDownloadFailure(payload, evt, "video", declaredMediaBytes(vid), status)
 			return
 		}
 		if !b.attachMediaFile(&payload, "video", ".mp4", data) {
@@ -175,8 +182,12 @@ func (b *Bridge) processMessage(evt *events.Message) {
 			sticker.URL = nil
 			sticker.DirectPath = proto.String(path)
 		}
-		data, ok := b.downloadStickerBytes(evt, payload.Mime, sticker, applyDirectPath)
-		if !ok {
+		data, status := b.downloadStickerBytes(payload, evt, payload.Mime, sticker, applyDirectPath)
+		if status == mediaDownloadTooLarge {
+			b.handleMediaDownloadFailure(payload, evt, "figurinha", declaredMediaBytes(sticker), status)
+			return
+		}
+		if status != mediaDownloadOK {
 			if b.hasPendingMediaRetry(evt.Info.Chat, evt.Info.ID) {
 				b.scheduleStickerMetadataFallback(payload, sticker, evt.Info.Chat, evt.Info.ID)
 				return
@@ -235,4 +246,27 @@ func extractText(msg *waProto.Message) string {
 		return *msg.ExtendedTextMessage.Text
 	}
 	return ""
+}
+
+func (b *Bridge) handleMediaDownloadFailure(
+	payload IncomingWebhook,
+	evt *events.Message,
+	kind string,
+	declaredBytes uint64,
+	status mediaDownloadStatus,
+) {
+	switch status {
+	case mediaDownloadTooLarge:
+		fallback := mediaUnavailablePayload(payload, mediaTooLargeText(kind, declaredBytes))
+		if err := b.enqueueAndDeliver(fallback); err != nil {
+			log.Printf("Erro ao enfileirar aviso de %s acima de 50 MiB: chat=%s mensagem=%s erro=%v", kind, maskID(payload.ChatID), evt.Info.ID, err)
+		}
+	case mediaDownloadFailed:
+		fallback := mediaUnavailablePayload(payload, mediaDownloadFailedText(kind))
+		if err := b.enqueueAndDeliver(fallback); err != nil {
+			log.Printf("Erro ao enfileirar aviso de falha de %s: chat=%s mensagem=%s erro=%v", kind, maskID(payload.ChatID), evt.Info.ID, err)
+		}
+	case mediaDownloadRetryPending:
+		// Fallback já foi gravado em pendingMediaRetries e agendado em downloadMediaBytes.
+	}
 }
