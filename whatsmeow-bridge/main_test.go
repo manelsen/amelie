@@ -19,6 +19,7 @@ import (
 	waProto "go.mau.fi/whatsmeow/binary/proto"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/proto"
@@ -224,6 +225,16 @@ func TestShouldRequestMediaRetry(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "invalid media hmac",
+			err:  whatsmeow.ErrInvalidMediaHMAC,
+			want: true,
+		},
+		{
+			name: "wrapped invalid media hmac",
+			err:  fmt.Errorf("failed to download media from last host: %w", whatsmeow.ErrInvalidMediaHMAC),
+			want: true,
+		},
+		{
 			name: "unrelated error",
 			err:  fmt.Errorf("connection reset by peer"),
 			want: false,
@@ -237,6 +248,111 @@ func TestShouldRequestMediaRetry(t *testing.T) {
 				t.Fatalf("shouldRequestMediaRetry() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestMediaTooLargeAndFailedPayloads(t *testing.T) {
+	base := IncomingWebhook{
+		ChatID:    "5531999990000@s.whatsapp.net",
+		From:      "5531999990000@s.whatsapp.net",
+		MessageID: "MSG123",
+		Tipo:      "video",
+		Mime:      "video/mp4",
+		Dados:     "abc",
+		Caminho:   "/tmp/x",
+		Legenda:   "legenda",
+	}
+
+	tooLarge := mediaUnavailablePayload(base, mediaTooLargeText("video", 62<<20))
+	if tooLarge.Tipo != "midia_indisponivel" {
+		t.Fatalf("tipo = %q, want midia_indisponivel", tooLarge.Tipo)
+	}
+	if tooLarge.Mime != "" || tooLarge.Dados != "" || tooLarge.Caminho != "" || tooLarge.Legenda != "" {
+		t.Fatalf("campos de mídia deveriam estar limpos: %#v", tooLarge)
+	}
+	if !strings.Contains(tooLarge.Text, "esse vídeo") || !strings.Contains(tooLarge.Text, "50 MB") || !strings.Contains(tooLarge.Text, "62 MB") {
+		t.Fatalf("texto inesperado para vídeo grande: %q", tooLarge.Text)
+	}
+
+	tooLargeUnknown := mediaTooLargeText("documento", 0)
+	if !strings.Contains(tooLargeUnknown, "esse documento") || !strings.Contains(tooLargeUnknown, "50 MB") {
+		t.Fatalf("texto inesperado para documento grande sem tamanho: %q", tooLargeUnknown)
+	}
+
+	failed := mediaDownloadFailedText("audio")
+	if !strings.Contains(failed, "esse áudio") || !strings.Contains(failed, "reenviar") {
+		t.Fatalf("texto inesperado para falha de áudio: %q", failed)
+	}
+}
+
+func TestScheduleMediaUnavailableFallbackDeliversOnTimeoutAndSkipsIfConsumed(t *testing.T) {
+	origDelay := mediaRetryFallbackDelay
+	mediaRetryFallbackDelay = 25 * time.Millisecond
+	t.Cleanup(func() { mediaRetryFallbackDelay = origDelay })
+
+	received := make(chan IncomingWebhook, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p IncomingWebhook
+		if err := json.NewDecoder(r.Body).Decode(&p); err == nil {
+			received <- p
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	b := &Bridge{
+		cfg: Config{
+			DBPath:   filepath.Join(t.TempDir(), "session.db"),
+			GleamURL: srv.URL,
+			Token:    strings.Repeat("a", 32),
+		},
+		pendingMediaRetries: make(map[string]mediaRetryPending),
+		mediaRetryAttempts:  make(map[string]int),
+	}
+	if err := b.initQueueDB(); err != nil {
+		t.Fatalf("initQueueDB falhou: %v", err)
+	}
+	t.Cleanup(func() { b.queueDB.Close() })
+
+	chat := types.NewJID("5531999990000", types.DefaultUserServer)
+
+	// Caso 1: retry expira sem resposta -> fallback é entregue ao Gleam.
+	msgID1 := types.MessageID("RETRY_TIMEOUT_1")
+	key1 := mediaRetryKey(chat, msgID1)
+	b.retryMu.Lock()
+	b.pendingMediaRetries[key1] = mediaRetryPending{kind: "audio"}
+	b.mediaRetryAttempts[key1] = 1
+	b.retryMu.Unlock()
+
+	fb1 := mediaUnavailablePayload(IncomingWebhook{
+		ChatID:    chat.String(),
+		From:      chat.String(),
+		MessageID: string(msgID1),
+	}, mediaDownloadFailedText("audio"))
+	b.scheduleMediaUnavailableFallback(fb1, chat, msgID1)
+
+	// Caso 2: retry já consumido antes do timeout -> nada é entregue.
+	msgID2 := types.MessageID("RETRY_CONSUMED_2")
+	fb2 := mediaUnavailablePayload(IncomingWebhook{
+		ChatID:    chat.String(),
+		From:      chat.String(),
+		MessageID: string(msgID2),
+	}, mediaDownloadFailedText("audio"))
+	b.scheduleMediaUnavailableFallback(fb2, chat, msgID2)
+
+	select {
+	case got := <-received:
+		if got.MessageID != string(msgID1) || got.Tipo != "midia_indisponivel" {
+			t.Fatalf("payload inesperado: %#v", got)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatalf("timeout esperando fallback para %s", msgID1)
+	}
+
+	select {
+	case extra := <-received:
+		t.Fatalf("não esperava segundo fallback, recebeu: %#v", extra)
+	case <-time.After(80 * time.Millisecond):
 	}
 }
 
