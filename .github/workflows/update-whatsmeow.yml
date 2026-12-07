@@ -103,16 +103,18 @@ jobs:
 
           pr_url=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty')
           if [ -z "$pr_url" ]; then
+            pr_body=$(printf '%s\n' \
+              'Atualização automática diária de `go.mau.fi/whatsmeow`.' \
+              '' \
+              "- **Anterior:** \`${OLD_VER}\`" \
+              "- **Nova:** \`${NEW_VER}\`" \
+              "- **Diff upstream:** https://github.com/tulir/whatsmeow/compare/${OLD_SHA}...${NEW_SHA}" \
+              '- **Validação:** `gofmt`, `go vet ./...`, `go test -count=1 -race ./...` e `go build ./...` passaram.')
             pr_url=$(gh pr create \
               --base master \
               --head "$branch" \
               --title "chore(bridge): atualiza whatsmeow para ${NEW_VER}" \
-              --body "Atualização automática diária de \`go.mau.fi/whatsmeow\`.
-
-- **Anterior:** \`${OLD_VER}\`
-- **Nova:** \`${NEW_VER}\`
-- **Diff upstream:** https://github.com/tulir/whatsmeow/compare/${OLD_SHA}...${NEW_SHA}
-- **Validação:** \`gofmt\`, \`go vet ./...\`, \`go test -count=1 -race ./...\` e \`go build ./...\` passaram.")
+              --body "$pr_body")
           fi
 
           gh pr merge "$pr_url" --merge --delete-branch
@@ -137,16 +139,17 @@ jobs:
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
         run: |
           log_tail=$(tail -n 60 /tmp/whatsmeow-check.log)
-          body="Falha na atualização automática de \`go.mau.fi/whatsmeow\`.
-
-- **Atual:** \`${OLD_VER}\`
-- **Tentativa:** \`${NEW_VER}\`
-- **Diff upstream:** https://github.com/tulir/whatsmeow/compare/${OLD_SHA}...${NEW_SHA}
-- **Run:** ${RUN_URL}
-
-\`\`\`
-${log_tail}
-\`\`\`"
+          body=$(printf '%s\n' \
+            'Falha na atualização automática de `go.mau.fi/whatsmeow`.' \
+            '' \
+            "- **Atual:** \`${OLD_VER}\`" \
+            "- **Tentativa:** \`${NEW_VER}\`" \
+            "- **Diff upstream:** https://github.com/tulir/whatsmeow/compare/${OLD_SHA}...${NEW_SHA}" \
+            "- **Run:** ${RUN_URL}" \
+            '' \
+            '```' \
+            "${log_tail}" \
+            '```')
 
           existing=$(gh issue list --state open --search "falha ao atualizar whatsmeow in:title" --json number,url --jq '.[0] // empty')
           if [ -n "$existing" ]; then
