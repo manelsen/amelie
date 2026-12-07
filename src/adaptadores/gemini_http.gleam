@@ -121,19 +121,18 @@ fn gerar_resumo(
   extrair_texto_resposta(resp_body)
 }
 
-/// Corpo de sumarização de bloco de histórico: `maxOutputTokens: 1024`,
-/// `thinkingBudget: 512`.
+/// Corpo de sumarização de bloco de histórico: `maxOutputTokens: 4096`.
 pub fn corpo_resumo_bloco(prompt: String) -> CorpoGemini {
   corpo_resumo_para_modelo(prompt, "gemini-3.5-flash-lite")
 }
 
 /// Corpo de sumarização de bloco calibrado pelo modelo (`gemini-3*`/`gemini-4-*`
 /// usam `thinkingLevel: "low"`; `gemini-2.5-flash*` usa `thinkingBudget: 512`).
-/// `maxOutputTokens: 1024` dá folga para thinking + resumo de ~400 tokens.
+/// `maxOutputTokens: 4096` dá folga para thinking + resumo de ~400 tokens em blocos densos.
 pub fn corpo_resumo_para_modelo(prompt: String, modelo: String) -> CorpoGemini {
   montar_corpo(
     [#("contents", json.preprocessed_array([conteudo_json("user", prompt)]))],
-    1024,
+    4096,
     pensamento_para_texto(modelo),
   )
 }

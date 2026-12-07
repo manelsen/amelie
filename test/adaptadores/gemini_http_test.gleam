@@ -231,7 +231,7 @@ pub fn generation_config_por_tipo_de_chamada_test() {
   gemini_http.corpo_resumo_bloco("resuma este bloco")
   |> gemini_http.corpo_para_texto
   |> configuracao_de_geracao_level
-  |> should.equal(#(1024, "low"))
+  |> should.equal(#(4096, "low"))
 }
 
 pub fn gemini_2_5_flash_usa_thinking_budget_test() {
@@ -247,7 +247,7 @@ pub fn gemini_2_5_flash_usa_thinking_budget_test() {
   gemini_http.corpo_resumo_para_modelo("resuma", "gemini-2.5-flash-lite")
   |> gemini_http.corpo_para_texto
   |> configuracao_de_geracao_budget
-  |> should.equal(#(1024, 512))
+  |> should.equal(#(4096, 512))
 
   gemini_http.corpo_inline_para_modelo(
     <<1, 2, 3>>,
@@ -273,7 +273,7 @@ pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
   gemini_http.corpo_resumo_para_modelo("resuma", "gemini-4-hydrogen")
   |> gemini_http.corpo_para_texto
   |> configuracao_de_geracao_level
-  |> should.equal(#(1024, "low"))
+  |> should.equal(#(4096, "low"))
 
   // Mídia em gemini-4-hydrogen também usa thinkingLevel low.
   gemini_http.corpo_inline_para_modelo(
