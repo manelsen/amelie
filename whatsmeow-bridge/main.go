@@ -34,6 +34,8 @@ import (
 
 	"database/sql"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCompanionReg"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -101,7 +103,15 @@ type Bridge struct {
 	skipHistorySync atomic.Bool
 }
 
+// configureDeviceProps alinha o fingerprint de sessão ao cliente Chrome (Linux)
+// informado em PairPhone, evitando enviar o padrão "whatsmeow" / UNKNOWN.
+func configureDeviceProps() {
+	store.SetOSInfo("Linux", [3]uint32{6, 8, 0})
+	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
+}
+
 func NewBridge(cfg Config) (*Bridge, error) {
+	configureDeviceProps()
 	dbLog := waLog.Stdout("Database", "WARN", true)
 	container, err := sqlstore.New(context.Background(), "sqlite3", "file:"+cfg.DBPath+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(60000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)", dbLog)
 	if err != nil {

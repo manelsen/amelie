@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	waProto "go.mau.fi/whatsmeow/binary/proto"
 	"go.mau.fi/whatsmeow/types"
@@ -74,7 +75,7 @@ func (b *Bridge) handleSend(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			_ = c.SendChatPresence(r.Context(), jid, types.ChatPresenceComposing, types.ChatPresenceMediaText)
-			if err := b.pacer.sleepComposing(r.Context()); err != nil {
+			if err := b.pacer.sleepComposing(r.Context(), utf8.RuneCountInString(req.Text)); err != nil {
 				return err
 			}
 		}
