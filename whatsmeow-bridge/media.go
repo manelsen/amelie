@@ -68,7 +68,7 @@ func mediaKindLabel(kind string) string {
 
 func mediaTooLargeText(kind string, declaredBytes uint64) string {
 	label := mediaKindLabel(kind)
-	if declaredBytes > 0 {
+	if declaredBytes > maxMediaBytes {
 		mb := (declaredBytes + (1 << 20) - 1) / (1 << 20)
 		return fmt.Sprintf(
 			"Não consegui baixar %s do WhatsApp: o limite suportado é de 50 MB (este arquivo tem cerca de %d MB). Se puder, envie uma versão menor.",
@@ -276,8 +276,9 @@ func (b *Bridge) scheduleMediaUnavailableFallback(
 	chat types.JID,
 	messageID types.MessageID,
 ) {
+	delay := mediaRetryFallbackDelay
 	go func() {
-		time.Sleep(mediaRetryFallbackDelay)
+		time.Sleep(delay)
 		if !b.takePendingMediaRetry(chat, messageID) {
 			return
 		}
