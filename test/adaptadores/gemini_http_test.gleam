@@ -170,7 +170,7 @@ pub fn todo_corpo_de_requisicao_leva_seguranca_maxima_test() {
 // de chamada para cortar thinking tokens invisíveis em mídia.
 // ---------------------------------------------------------------------------
 
-fn configuracao_de_geracao(corpo: String) -> #(Int, Int) {
+fn configuracao_de_geracao_budget(corpo: String) -> #(Int, Int) {
   let decoder = {
     use max_tokens <- decode.subfield(
       ["generationConfig", "maxOutputTokens"],
@@ -186,38 +186,7 @@ fn configuracao_de_geracao(corpo: String) -> #(Int, Int) {
   cfg
 }
 
-pub fn generation_config_por_tipo_de_chamada_test() {
-  gemini_http.corpo_texto([mensagem.TurnoUsuario("oi")], "prompt")
-  |> gemini_http.corpo_para_texto
-  |> configuracao_de_geracao
-  |> should.equal(#(4096, 512))
-
-  gemini_http.corpo_inline(<<1, 2, 3>>, "image/jpeg", "prompt")
-  |> gemini_http.corpo_para_texto
-  |> configuracao_de_geracao
-  |> should.equal(#(2048, 0))
-
-  gemini_http.corpo_video("https://exemplo/arquivo", "prompt")
-  |> gemini_http.corpo_para_texto
-  |> configuracao_de_geracao
-  |> should.equal(#(4096, 0))
-
-  gemini_http.corpo_arquivo_com_system(
-    "https://exemplo/arquivo",
-    "audio/ogg",
-    "prompt",
-  )
-  |> gemini_http.corpo_para_texto
-  |> configuracao_de_geracao
-  |> should.equal(#(8192, 0))
-
-  gemini_http.corpo_resumo_bloco("resuma este bloco")
-  |> gemini_http.corpo_para_texto
-  |> configuracao_de_geracao
-  |> should.equal(#(1024, 512))
-}
-
-pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
+fn configuracao_de_geracao_level(corpo: String) -> #(Int, String) {
   let decoder = {
     use max_tokens <- decode.subfield(
       ["generationConfig", "maxOutputTokens"],
@@ -229,33 +198,95 @@ pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
     )
     decode.success(#(max_tokens, level))
   }
+  let assert Ok(cfg) = json.parse(corpo, decoder)
+  cfg
+}
 
-  let texto_json =
-    gemini_http.corpo_texto_para_modelo(
-      [mensagem.TurnoUsuario("oi")],
-      "prompt",
-      "gemini-4-hydrogen",
-    )
-    |> gemini_http.corpo_para_texto
-  json.parse(texto_json, decoder) |> should.equal(Ok(#(4096, "low")))
+pub fn generation_config_por_tipo_de_chamada_test() {
+  // Wrappers padrão usam gemini-3.5-flash-lite (thinkingLevel low/minimal).
+  gemini_http.corpo_texto([mensagem.TurnoUsuario("oi")], "prompt")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_level
+  |> should.equal(#(4096, "low"))
 
-  let resumo_json =
-    gemini_http.corpo_resumo_para_modelo("resuma", "gemini-4-hydrogen")
-    |> gemini_http.corpo_para_texto
-  json.parse(resumo_json, decoder) |> should.equal(Ok(#(1024, "low")))
+  gemini_http.corpo_inline(<<1, 2, 3>>, "image/jpeg", "prompt")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_level
+  |> should.equal(#(2048, "minimal"))
+
+  gemini_http.corpo_video("https://exemplo/arquivo", "prompt")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_level
+  |> should.equal(#(4096, "minimal"))
+
+  gemini_http.corpo_arquivo_com_system(
+    "https://exemplo/arquivo",
+    "audio/ogg",
+    "prompt",
+  )
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_level
+  |> should.equal(#(8192, "minimal"))
+
+  gemini_http.corpo_resumo_bloco("resuma este bloco")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_level
+  |> should.equal(#(1024, "low"))
+}
+
+pub fn gemini_2_5_flash_usa_thinking_budget_test() {
+  gemini_http.corpo_texto_para_modelo(
+    [mensagem.TurnoUsuario("oi")],
+    "prompt",
+    "gemini-2.5-flash-lite",
+  )
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_budget
+  |> should.equal(#(4096, 512))
+
+  gemini_http.corpo_resumo_para_modelo("resuma", "gemini-2.5-flash-lite")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_budget
+  |> should.equal(#(1024, 512))
+
+  gemini_http.corpo_inline_para_modelo(
+    <<1, 2, 3>>,
+    "image/jpeg",
+    "prompt",
+    "gemini-2.5-flash-lite",
+  )
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_budget
+  |> should.equal(#(2048, 0))
+}
+
+pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
+  gemini_http.corpo_texto_para_modelo(
+    [mensagem.TurnoUsuario("oi")],
+    "prompt",
+    "gemini-4-hydrogen",
+  )
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_level
+  |> should.equal(#(4096, "low"))
+
+  gemini_http.corpo_resumo_para_modelo("resuma", "gemini-4-hydrogen")
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_level
+  |> should.equal(#(1024, "low"))
 
   // Mídia em gemini-4-hydrogen também usa thinkingLevel low.
-  let midia_h_json =
-    gemini_http.corpo_inline_para_modelo(
-      <<1, 2, 3>>,
-      "image/jpeg",
-      "prompt",
-      "gemini-4-hydrogen",
-    )
-    |> gemini_http.corpo_para_texto
-  json.parse(midia_h_json, decoder) |> should.equal(Ok(#(2048, "low")))
+  gemini_http.corpo_inline_para_modelo(
+    <<1, 2, 3>>,
+    "image/jpeg",
+    "prompt",
+    "gemini-4-hydrogen",
+  )
+  |> gemini_http.corpo_para_texto
+  |> configuracao_de_geracao_level
+  |> should.equal(#(2048, "low"))
 
-  // Mídia em gemini-2.5-pro omite thinkingConfig (evita HTTP 400).
+  // Modelos sem suporte (gemini-2.5-pro, gemini-1.5-flash) omitem thinkingConfig.
   let midia_pro_json =
     gemini_http.corpo_inline_para_modelo(
       <<1, 2, 3>>,
@@ -265,4 +296,23 @@ pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
     )
     |> gemini_http.corpo_para_texto
   string.contains(midia_pro_json, "thinkingConfig") |> should.be_false
+
+  let texto_pro_json =
+    gemini_http.corpo_texto_para_modelo(
+      [mensagem.TurnoUsuario("oi")],
+      "prompt",
+      "gemini-2.5-pro",
+    )
+    |> gemini_http.corpo_para_texto
+  string.contains(texto_pro_json, "thinkingConfig") |> should.be_false
+
+  let midia_15_json =
+    gemini_http.corpo_inline_para_modelo(
+      <<1, 2, 3>>,
+      "image/jpeg",
+      "prompt",
+      "gemini-1.5-flash",
+    )
+    |> gemini_http.corpo_para_texto
+  string.contains(midia_15_json, "thinkingConfig") |> should.be_false
 }
