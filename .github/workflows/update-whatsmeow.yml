@@ -1,0 +1,169 @@
+name: Atualizar whatsmeow
+
+on:
+  schedule:
+    # 04h00 America/Sao_Paulo (UTC-3)
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: update-whatsmeow
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    name: Atualizar e validar whatsmeow
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: whatsmeow-bridge/go.mod
+          cache-dependency-path: whatsmeow-bridge/go.sum
+
+      - name: Verificar nova revisão do whatsmeow
+        id: bump
+        working-directory: whatsmeow-bridge
+        run: |
+          old_ver=$(go list -m -f '{{.Version}}' go.mau.fi/whatsmeow)
+          go get go.mau.fi/whatsmeow@main
+          go mod tidy
+          new_ver=$(go list -m -f '{{.Version}}' go.mau.fi/whatsmeow)
+
+          echo "old_ver=${old_ver}" >> "$GITHUB_OUTPUT"
+          echo "new_ver=${new_ver}" >> "$GITHUB_OUTPUT"
+          echo "old_sha=${old_ver##*-}" >> "$GITHUB_OUTPUT"
+          echo "new_sha=${new_ver##*-}" >> "$GITHUB_OUTPUT"
+
+          if git diff --quiet go.mod go.sum; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "whatsmeow já está na revisão mais recente (${old_ver})."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Atualização detectada: ${old_ver} -> ${new_ver}"
+          fi
+
+      - name: Instalar ffmpeg
+        if: steps.bump.outputs.changed == 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Validar ponte Go (gofmt, vet, race tests e build)
+        id: validar
+        if: steps.bump.outputs.changed == 'true'
+        working-directory: whatsmeow-bridge
+        run: |
+          set +e
+          {
+            set -e
+            naoformatados=$(gofmt -l .)
+            if [ -n "$naoformatados" ]; then
+              echo "Arquivos sem gofmt:"
+              echo "$naoformatados"
+              exit 1
+            fi
+            go vet ./...
+            go test -count=1 -race ./...
+            go build ./...
+          } 2>&1 | tee /tmp/whatsmeow-check.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -eq 0 ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Abrir PR e fazer auto-merge
+        if: steps.bump.outputs.changed == 'true' && steps.validar.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OLD_VER: ${{ steps.bump.outputs.old_ver }}
+          NEW_VER: ${{ steps.bump.outputs.new_ver }}
+          OLD_SHA: ${{ steps.bump.outputs.old_sha }}
+          NEW_SHA: ${{ steps.bump.outputs.new_sha }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          branch="chore/update-whatsmeow"
+          git checkout -B "$branch"
+          git add whatsmeow-bridge/go.mod whatsmeow-bridge/go.sum
+          git commit -m "chore(bridge): atualiza whatsmeow para ${NEW_VER}"
+          git push -f origin "$branch"
+
+          pr_url=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [ -z "$pr_url" ]; then
+            pr_url=$(gh pr create \
+              --base master \
+              --head "$branch" \
+              --title "chore(bridge): atualiza whatsmeow para ${NEW_VER}" \
+              --body "Atualização automática diária de \`go.mau.fi/whatsmeow\`.
+
+- **Anterior:** \`${OLD_VER}\`
+- **Nova:** \`${NEW_VER}\`
+- **Diff upstream:** https://github.com/tulir/whatsmeow/compare/${OLD_SHA}...${NEW_SHA}
+- **Validação:** \`gofmt\`, \`go vet ./...\`, \`go test -count=1 -race ./...\` e \`go build ./...\` passaram.")
+          fi
+
+          gh pr merge "$pr_url" --merge --delete-branch
+
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_ADMIN_CHAT_ID" ]; then
+            msg="✅ whatsmeow atualizado e mergeado na master: ${NEW_VER}\nPR: ${pr_url}"
+            curl -s -o /dev/null -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_ADMIN_CHAT_ID}" \
+              --data-urlencode "text=${msg}" || true
+          fi
+
+      - name: Abrir/atualizar Issue e avisar no Telegram em caso de falha
+        if: steps.bump.outputs.changed == 'true' && steps.validar.outputs.ok != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OLD_VER: ${{ steps.bump.outputs.old_ver }}
+          NEW_VER: ${{ steps.bump.outputs.new_ver }}
+          OLD_SHA: ${{ steps.bump.outputs.old_sha }}
+          NEW_SHA: ${{ steps.bump.outputs.new_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+        run: |
+          log_tail=$(tail -n 60 /tmp/whatsmeow-check.log)
+          body="Falha na atualização automática de \`go.mau.fi/whatsmeow\`.
+
+- **Atual:** \`${OLD_VER}\`
+- **Tentativa:** \`${NEW_VER}\`
+- **Diff upstream:** https://github.com/tulir/whatsmeow/compare/${OLD_SHA}...${NEW_SHA}
+- **Run:** ${RUN_URL}
+
+\`\`\`
+${log_tail}
+\`\`\`"
+
+          existing=$(gh issue list --state open --search "falha ao atualizar whatsmeow in:title" --json number,url --jq '.[0] // empty')
+          if [ -n "$existing" ]; then
+            issue_num=$(printf '%s' "$existing" | jq -r '.number')
+            issue_url=$(printf '%s' "$existing" | jq -r '.url')
+            gh issue comment "$issue_num" --body "$body"
+          else
+            issue_url=$(gh issue create \
+              --title "chore(bridge): falha ao atualizar whatsmeow" \
+              --body "$body")
+          fi
+
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_ADMIN_CHAT_ID" ]; then
+            msg="⚠️ Falha ao atualizar whatsmeow para ${NEW_VER}.\nIssue: ${issue_url}\nRun: ${RUN_URL}"
+            curl -s -o /dev/null -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_ADMIN_CHAT_ID}" \
+              --data-urlencode "text=${msg}" || true
+          fi
+
+          exit 1
