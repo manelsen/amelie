@@ -86,8 +86,8 @@ pub fn corpo_texto(historico: List(Turno), prompt: String) -> CorpoGemini {
   corpo_texto_para_modelo(historico, prompt, "gemini-3.5-flash-lite")
 }
 
-/// Corpo da conversa de texto calibrado pelo modelo (`gemini-4-*` usa
-/// `thinkingLevel: "low"`; demais usam `thinkingBudget: 512`).
+/// Corpo da conversa de texto calibrado pelo modelo (`gemini-3*`/`gemini-4-*`
+/// usam `thinkingLevel: "low"`; `gemini-2.5-flash*` usa `thinkingBudget: 512`).
 pub fn corpo_texto_para_modelo(
   historico: List(Turno),
   prompt: String,
@@ -101,7 +101,7 @@ pub fn corpo_texto_para_modelo(
       ),
     ],
     4096,
-    Some(pensamento_para_texto(modelo)),
+    pensamento_para_texto(modelo),
   )
 }
 
@@ -127,14 +127,14 @@ pub fn corpo_resumo_bloco(prompt: String) -> CorpoGemini {
   corpo_resumo_para_modelo(prompt, "gemini-3.5-flash-lite")
 }
 
-/// Corpo de sumarização de bloco calibrado pelo modelo (`gemini-4-*` usa
-/// `thinkingLevel: "low"`; demais usam `thinkingBudget: 512`).
+/// Corpo de sumarização de bloco calibrado pelo modelo (`gemini-3*`/`gemini-4-*`
+/// usam `thinkingLevel: "low"`; `gemini-2.5-flash*` usa `thinkingBudget: 512`).
 /// `maxOutputTokens: 1024` dá folga para thinking + resumo de ~400 tokens.
 pub fn corpo_resumo_para_modelo(prompt: String, modelo: String) -> CorpoGemini {
   montar_corpo(
     [#("contents", json.preprocessed_array([conteudo_json("user", prompt)]))],
     1024,
-    Some(pensamento_para_texto(modelo)),
+    pensamento_para_texto(modelo),
   )
 }
 
@@ -415,21 +415,28 @@ pub type ConfigPensamento {
   Nivel(String)
 }
 
-fn pensamento_para_texto(modelo: String) -> ConfigPensamento {
-  case string.starts_with(modelo, "gemini-4-") {
-    True -> Nivel("low")
-    False -> Orcamento(512)
+fn pensamento_para_texto(modelo: String) -> Option(ConfigPensamento) {
+  case
+    string.starts_with(modelo, "gemini-4-")
+    || string.starts_with(modelo, "gemini-3"),
+    string.starts_with(modelo, "gemini-2.5-flash")
+  {
+    True, _ -> Some(Nivel("low"))
+    _, True -> Some(Orcamento(512))
+    False, False -> None
   }
 }
 
 fn pensamento_para_midia(modelo: String) -> Option(ConfigPensamento) {
   case
     string.starts_with(modelo, "gemini-4-"),
-    string.starts_with(modelo, "gemini-2.5-pro")
+    string.starts_with(modelo, "gemini-3"),
+    string.starts_with(modelo, "gemini-2.5-flash")
   {
-    True, _ -> Some(Nivel("low"))
-    _, True -> None
-    False, False -> Some(SemPensamento)
+    True, _, _ -> Some(Nivel("low"))
+    _, True, _ -> Some(Nivel("minimal"))
+    _, _, True -> Some(SemPensamento)
+    False, False, False -> None
   }
 }
 
@@ -747,7 +754,18 @@ fn post_gemini(
 
   case resp.status {
     200 -> Ok(resp.body)
-    status -> Error(erro.ia_status("Gemini", status))
+    status -> {
+      logging.log(
+        logging.Warning,
+        "[Gemini] HTTP "
+          <> int.to_string(status)
+          <> " ("
+          <> modelo
+          <> "): "
+          <> gemini_diagnostico.resumir_erro_http(resp.body),
+      )
+      Error(erro.ia_status("Gemini", status))
+    }
   }
 }
 

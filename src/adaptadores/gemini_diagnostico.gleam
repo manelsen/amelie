@@ -75,3 +75,28 @@ pub fn motivo_bloqueio(json_str: String) -> Option(String) {
       }
   }
 }
+
+/// Resume, para log, o corpo de uma resposta HTTP de erro (!= 200) do Gemini,
+/// extraindo apenas `error.status` e `error.message` (truncada em 160 chars).
+/// Se o corpo não for um JSON de erro estruturado, nunca o inclui no log.
+pub fn resumir_erro_http(json_str: String) -> String {
+  let erro_decoder = {
+    use status <- decode.optional_field("status", "", decode.string)
+    use message <- decode.optional_field("message", "", decode.string)
+    decode.success(#(string.trim(status), string.trim(message)))
+  }
+  let decoder = decode.at(["error"], erro_decoder)
+  case json.parse(json_str, decoder) {
+    Ok(#("", "")) -> corpo_nao_estruturado(json_str)
+    Ok(#(status, "")) -> status
+    Ok(#("", msg)) -> string.slice(msg, 0, 160)
+    Ok(#(status, msg)) -> status <> ": " <> string.slice(msg, 0, 160)
+    Error(_) -> corpo_nao_estruturado(json_str)
+  }
+}
+
+fn corpo_nao_estruturado(json_str: String) -> String {
+  "corpo não estruturado, "
+  <> int.to_string(string.byte_size(json_str))
+  <> " bytes"
+}
