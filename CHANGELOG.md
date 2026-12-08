@@ -4,26 +4,35 @@ Todas as mudanças relevantes da Amélie são registradas neste arquivo.
 
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Adicionado
+- `Dockerfile` multi-target (`bridge`, `app` e `all-in-one` padrão), `entrypoint-bridge.sh`, `entrypoint-app.sh` e templates `systemd --user` em `deploy/podman/` para rodar em Podman Pod rootless com bancos, segredos e deploys isolados (#111, #112).
+- `serviceTier: "flex"` nos resumos de bloco (E3) restrito a modelos `gemini-4-*`, com fallback automático para `standard` em falhas transitórias (#105, #106).
+- `instrucao_sistema` explícita mapeada para `system_instruction` no Gemini, janela de 10 blocos recentes para cache implícito de prefixo e registro de `usageMetadata` em respostas HTTP 200 (#107, #108).
+- Workflow diário `.github/workflows/update-whatsmeow.yml` para atualizar `go.mau.fi/whatsmeow` com testes e auto-merge (#101, #102, #113).
+- Aviso ao usuário quando uma mídia excede 50 MiB ou falha no download (#97).
+- `SECURITY.md` unificando política de segurança, isolamento em Podman Pod e histórico de auditoria (#114).
+
+### Alterado
+- Alinhamento da ponte `whatsmeow-bridge` ao protocolo WhatsApp Web: `PresenceAvailable` ao conectar, `ChatPresencePaused` antes de `SendMessage`, pausas de leitura/reação, `MessageKey` de DM sem `Participant`, `DeviceProps` coerente e composing proporcional (#99, #103, #104).
+- Logs detalhados da rotina periódica de manutenção rebaixados para `DEBUG`, mantendo um único resumo em `INFO` (#109, #110).
+- `maxOutputTokens` dos resumos de bloco ampliado para 4096 (#93) e `tzdata` incluído na imagem final Alpine (#95).
+- Documentação reescrita e consolidada em `README.md`, `DEPLOYMENT.md`, `AGENTS.md`, `SECURITY.md`, `ROADMAP.md` e `TODO.md`, com `CLAUDE.md` e `GEMINI.md` apontando para `AGENTS.md` (#114).
+
+### Corrigido
+- Configuração de thinking para modelos Gemini 3 (#91).
+
+### Removido
+- `SECURITY_FIXES.md` (absorvido por `SECURITY.md`) e `promptsantigos.md` (artefato legado de migração) (#114).
+
 ## [1.0.0] - 2026-12-04
 
-Primeira release oficial estável da **Amélie** em Gleam/BEAM, após ~9 meses de operação contínua em produção no WhatsApp e no Telegram.
+Primeira release oficial estável da Amélie em Gleam/BEAM, após ~9 meses de operação contínua em produção no WhatsApp e no Telegram.
 
 ### Adicionado e consolidado
-- **Multicanal com paridade multimodal**: atendimento unificado em **WhatsApp** (ponte Go baseada em `whatsmeow`) e **Telegram** (Bot API via webhook autenticado e long polling supervisionado), com roteamento por `IdChat` opaco e atendimento estrito a conversas privadas.
-- **Acessibilidade de mídia e leitura de tela (TTS)**:
-  - Audiodescrição de imagens (`.curto`, `.longo`, `.cego`), transcrição de áudios com remoção de timestamps, audiodescrição/transcrição de vídeos (incluindo perguntas de follow-up com contexto temporário e `.legenda`), análise estruturada de documentos/PDFs (boletos, contas, contratos), interpretação de stickers estáticos e animados (WebP/WebM) e extração limpa de páginas web públicas.
-  - Sanitização de saída para sintetizadores de voz (`TalkBack`, `VoiceOver`, `NVDA`, `JAWS`), respostas citando a mensagem original e compactação de histórico com `.resumo`.
-- **Arquitetura Hexagonal e Resiliência OTP**:
-  - Núcleo funcional puro em `dominio/` e `core/` com guarda arquitetural automatizada em CI (`test/arquitetura_test.gleam`) e FFI Erlang reduzida ao mínimo essencial (`src/amelie_ffi.erl`).
-  - Árvore de supervisão OTP (`OneForOne`) cobrindo circuit breakers, caches de IA, métricas (com histórico de memória e disco), filas de mídia por tipo, fila de mensagens atrasadas, fila offline periódica, manutenção, anti-spam e poller do Telegram.
-  - Circuit breaker por provedor com contenção única em `SemiAberto`, retry seletivo guiado por causas tipadas em `Erro`, cache SHA-256 com TTL e isolamento de jobs de mídia (`tarefa_isolada`).
-  - Persistência SQLite em modo WAL com conexões separadas de leitura e escrita, atomicidade via `RETURNING`, auditoria transacional de entregas e reenvio automático na fila offline.
-- **Segurança e Operação**:
-  - Autenticação obrigatória entre Gleam e ponte Go via `BRIDGE_TOKEN` (>= 32 caracteres) e spool privado `0700` (`MEDIA_TEMP_DIR`).
-  - Proteção contra SSRF no `/fetch` (DNS pinning, validação de redirecionamentos e limites de tempo/tamanho) e links de vídeo externo desativados por segurança.
-  - Anti-spam progressivo (token bucket, teto diário, carência de rajadas de álbum e quarentena em 3 níveis) e mascaramento de identificadores pessoais em logs.
-  - Healthcheck consolidado (`GET /health`) e administração remota com RBAC no Telegram (`/status`, `/reset_whatsapp`, `/parear`, `/unban`, `/spammers`, `.modelo provedor/modelo`).
-
-### Validação
-- **547 testes Gleam** (`gleam format --check`, `gleam build --warnings-as-errors`, `gleam test`), cobrindo unidade, integração SQLite/Mist, ponta a ponta e regras arquiteturais.
-- **Ponte Go** validada com `gofmt`, `go vet`, `go test -count=1 -race ./...` e `go build ./...`.
+- **Multicanal com paridade multimodal.** Atendimento unificado em WhatsApp (ponte Go baseada em `whatsmeow`) e Telegram (Bot API via webhook autenticado e long polling supervisionado), com roteamento por `IdChat` opaco e atendimento estrito a conversas privadas.
+- **Acessibilidade de mídia e leitura de tela.** Audiodescrição de imagens (`.curto`, `.longo`, `.cego`), transcrição de áudios sem timestamps, audiodescrição e legenda de vídeos (com follow-up em contexto temporário), resumo estruturado de documentos e PDFs, interpretação de stickers estáticos e animados e leitura limpa de páginas web públicas.
+- **Arquitetura hexagonal e guarda em CI.** Separação de camadas (`dominio/`, `core/`, `portas/`, `adaptadores/`, `shell/`) com verificação automatizada em `test/arquitetura_test.gleam`.
+- **Resiliência de IA e entrega.** Despachante multi-provedor (Google Gemini e OpenRouter), cache em memória, retry exponencial seletivo, circuit breaker por provedor, auditoria transacional em SQLite WAL, fila offline supervisionada, anti-spam progressivo e manutenção periódica.
+- **Segurança e operação.** Autenticação via `BRIDGE_TOKEN`, mascaramento de PII em logs, spool privado `0700` (`MEDIA_TEMP_DIR`), `/fetch` com proteção SSRF, painel `/status` com RBAC no Telegram, healthcheck `GET /health` e container endurecido com `read_only`, `cap_drop: ALL` e `no-new-privileges`.
