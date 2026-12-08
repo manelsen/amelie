@@ -1,9 +1,11 @@
 import dominio/erro.{type Erro}
 import dominio/mensagem.{type Turno}
+import gleam/option.{type Option}
 
 pub type IAPorta {
   IAPorta(
-    gerar_texto: fn(String, List(Turno), String) -> Result(String, Erro),
+    gerar_texto: fn(Option(String), String, List(Turno), String) ->
+      Result(String, Erro),
     gerar_resumo: fn(String, String) -> Result(String, Erro),
     processar_imagem: fn(BitArray, String, String, String) ->
       Result(String, Erro),

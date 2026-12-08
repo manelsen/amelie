@@ -6,6 +6,7 @@ import dominio/config
 import dominio/erro
 import dominio/provedor.{Gemini, OpenRouter}
 import gleam/list
+import gleam/option.{None}
 import gleeunit/should
 import helpers/portas_fake
 import shell/despachante_ia
@@ -33,7 +34,7 @@ pub fn frase_de_recusa_vira_recusa_nos_dois_provedores_test() {
     |> should.equal(recusa)
     despachante_ia.processar_audio(disp, <<>>, "audio/ogg", "p", prov, "m")
     |> should.equal(recusa)
-    despachante_ia.gerar_texto(disp, "p", [], prov, "m")
+    despachante_ia.gerar_texto(disp, None, "p", [], prov, "m")
     |> should.equal(recusa)
   })
 }

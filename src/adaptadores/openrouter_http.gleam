@@ -8,7 +8,7 @@ import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import portas/ia_porta.{type IAPorta, IAPorta}
@@ -21,11 +21,11 @@ pub fn criar(api_key: String) -> IAPorta {
 
 pub fn criar_com_url(api_key: String, url: String) -> IAPorta {
   IAPorta(
-    gerar_texto: fn(prompt, historico, modelo) {
-      gerar_texto(api_key, url, prompt, historico, modelo)
+    gerar_texto: fn(instrucao, prompt, historico, modelo) {
+      gerar_texto(api_key, url, instrucao, prompt, historico, modelo)
     },
     gerar_resumo: fn(prompt, modelo) {
-      gerar_texto(api_key, url, prompt, [], modelo)
+      gerar_texto(api_key, url, None, prompt, [], modelo)
     },
     processar_imagem: fn(dados, mime, prompt, modelo) {
       processar_inline(api_key, url, dados, mime, prompt, modelo)
@@ -50,11 +50,12 @@ pub fn criar_com_url(api_key: String, url: String) -> IAPorta {
 fn gerar_texto(
   api_key: String,
   url: String,
+  instrucao_sistema: Option(String),
   prompt: String,
   historico: List(Turno),
   modelo: String,
 ) -> Result(String, Erro) {
-  let messages = historico_para_messages(historico, prompt)
+  let messages = historico_para_messages(instrucao_sistema, historico, prompt)
   let body =
     json.object([
       #("model", json.string(modelo)),
@@ -67,6 +68,7 @@ fn gerar_texto(
 }
 
 fn historico_para_messages(
+  instrucao_sistema: Option(String),
   historico: List(Turno),
   prompt_atual: String,
 ) -> List(json.Json) {
@@ -77,7 +79,16 @@ fn historico_para_messages(
         TurnoAssistente(c) -> mensagem_json("assistant", c)
       }
     })
-  list.append(turnos_json, [mensagem_json("user", prompt_atual)])
+  let com_atual =
+    list.append(turnos_json, [mensagem_json("user", prompt_atual)])
+  case instrucao_sistema {
+    Some(sys) ->
+      case string.trim(sys) {
+        "" -> com_atual
+        _ -> [mensagem_json("system", sys), ..com_atual]
+      }
+    None -> com_atual
+  }
 }
 
 fn mensagem_json(role: String, text: String) -> json.Json {

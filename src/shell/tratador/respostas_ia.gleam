@@ -48,7 +48,15 @@ pub fn gerar_e_enviar(
           <> "] Enviando texto gerado pela IA para "
           <> privacidade.mascarar(para),
       )
-      responder_com_ia(para, prompt, msg, cfg, hist, portas)
+      responder_com_ia(
+        para,
+        option.Some(montador.instrucao_sistema(cfg)),
+        montador.montar_usuario(extrair_texto_usuario(msg)),
+        msg,
+        cfg,
+        hist,
+        portas,
+      )
     }
   }
 }
@@ -63,14 +71,23 @@ pub fn buscar_url_e_responder(
   portas: Portas,
 ) -> Result(Nil, Erro) {
   let prompt = case extrator_url.buscar(portas.ponte, url) {
-    Ok(conteudo) -> montador.montar_com_url(texto, url, conteudo, cfg)
-    Error(_) -> montador.montar(texto, cfg)
+    Ok(conteudo) -> montador.montar_usuario_com_url(texto, url, conteudo)
+    Error(_) -> montador.montar_usuario(texto)
   }
-  responder_com_ia(para, prompt, msg, cfg, hist, portas)
+  responder_com_ia(
+    para,
+    option.Some(montador.instrucao_sistema(cfg)),
+    prompt,
+    msg,
+    cfg,
+    hist,
+    portas,
+  )
 }
 
 fn responder_com_ia(
   para: IdChat,
+  instrucao_sistema: option.Option(String),
   prompt: String,
   msg: Mensagem,
   cfg: Config,
@@ -111,6 +128,7 @@ fn responder_com_ia(
     )
   use resposta <- result.try(despachante_ia.gerar_texto(
     portas.despachante_ia,
+    instrucao_sistema,
     prompt,
     historico_ia,
     cfg.provedor,
@@ -126,7 +144,7 @@ fn responder_com_ia(
 fn responder_sobre_video(
   para: IdChat,
   ctx: VideoContexto,
-  prompt: String,
+  _prompt: String,
   msg: Mensagem,
   cfg: Config,
   hist: List(Turno),
@@ -135,7 +153,15 @@ fn responder_sobre_video(
   let expirado = sistema.agora_s() - ctx.criado_em >= validade_contexto_video_s
   use <- bool.lazy_guard(expirado || ctx.perguntas_restantes <= 0, fn() {
     encerrar_contexto_video(para, ctx.uri, cfg, portas)
-    responder_com_ia(para, prompt, msg, cfg, hist, portas)
+    responder_com_ia(
+      para,
+      option.Some(montador.instrucao_sistema(cfg)),
+      montador.montar_usuario(extrair_texto_usuario(msg)),
+      msg,
+      cfg,
+      hist,
+      portas,
+    )
   })
 
   let texto_usuario = extrair_texto_usuario(msg)
@@ -173,7 +199,15 @@ fn responder_sobre_video(
         <> "); respondendo sem ele",
     )
     encerrar_contexto_video(para, ctx.uri, cfg, portas)
-    responder_com_ia(para, prompt, msg, cfg, hist, portas)
+    responder_com_ia(
+      para,
+      option.Some(montador.instrucao_sistema(cfg)),
+      montador.montar_usuario(extrair_texto_usuario(msg)),
+      msg,
+      cfg,
+      hist,
+      portas,
+    )
   })
   use _ <- result.try(entregar_resposta_ia(
     para,

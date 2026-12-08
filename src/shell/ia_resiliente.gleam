@@ -25,14 +25,18 @@ pub fn envolver_com_espera(
   espera_base_ms: Int,
 ) -> IAPorta {
   IAPorta(
-    gerar_texto: fn(prompt, historico, modelo) {
-      let k = cache_ia.chave(prompt, historico, modelo)
+    gerar_texto: fn(instrucao, prompt, historico, modelo) {
+      let chave_prompt = case instrucao {
+        option.Some(sys) -> sys <> "\n\n" <> prompt
+        option.None -> prompt
+      }
+      let k = cache_ia.chave(chave_prompt, historico, modelo)
       case cache_ia.obter(cache, k) {
         option.Some(cached) -> Ok(cached)
         option.None ->
           case
             com_novas_tentativas(
-              fn() { porta.gerar_texto(prompt, historico, modelo) },
+              fn() { porta.gerar_texto(instrucao, prompt, historico, modelo) },
               cb,
               espera_base_ms,
               1,

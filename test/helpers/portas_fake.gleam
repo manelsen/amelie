@@ -101,7 +101,7 @@ pub fn mensageiro_erro(e: Erro) -> MensageiroPorta {
 
 pub fn ia_ok(resposta: String) -> IAPorta {
   IAPorta(
-    gerar_texto: fn(_, _, _) { Ok(resposta) },
+    gerar_texto: fn(_, _, _, _) { Ok(resposta) },
     gerar_resumo: fn(_, _) { Ok(resposta) },
     processar_imagem: fn(_, _, _, _) { Ok(resposta) },
     processar_audio: fn(_, _, _, _) { Ok(resposta) },
@@ -115,7 +115,7 @@ pub fn ia_ok(resposta: String) -> IAPorta {
 
 pub fn ia_erro(e: Erro) -> IAPorta {
   IAPorta(
-    gerar_texto: fn(_, _, _) { Error(e) },
+    gerar_texto: fn(_, _, _, _) { Error(e) },
     gerar_resumo: fn(_, _) { Error(e) },
     processar_imagem: fn(_, _, _, _) { Error(e) },
     processar_audio: fn(_, _, _, _) { Error(e) },
@@ -129,7 +129,7 @@ pub fn ia_erro(e: Erro) -> IAPorta {
 
 pub fn ia_capturar_prompt(ref: process.Subject(String)) -> IAPorta {
   IAPorta(
-    gerar_texto: fn(prompt, _, _) {
+    gerar_texto: fn(_, prompt, _, _) {
       process.send(ref, prompt)
       Ok("resposta fake")
     },

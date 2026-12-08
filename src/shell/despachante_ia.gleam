@@ -9,6 +9,7 @@ import dominio/config
 import dominio/erro.{type Erro}
 import dominio/mensagem.{type Turno}
 import dominio/provedor.{type Provedor, Gemini, OpenRouter}
+import gleam/option.{type Option}
 import gleam/result
 import portas/ia_porta.{type IAPorta, IAPorta}
 
@@ -26,9 +27,10 @@ pub type DespachanteIAPorta {
 
 pub fn como_porta(disp_porta: DespachanteIAPorta) -> IAPorta {
   IAPorta(
-    gerar_texto: fn(prompt, historico, _modelo) {
+    gerar_texto: fn(instrucao, prompt, historico, _modelo) {
       gerar_texto(
         disp_porta.despachante,
+        instrucao,
         prompt,
         historico,
         disp_porta.provedor,
@@ -123,6 +125,7 @@ pub fn modelo_para_tarefa(
 
 pub fn gerar_texto(
   disp: DespachanteIA,
+  instrucao_sistema: Option(String),
   prompt: String,
   historico: List(Turno),
   provedor: Provedor,
@@ -130,7 +133,7 @@ pub fn gerar_texto(
 ) -> Result(String, Erro) {
   let porta = escolher_porta(disp, provedor)
   let modelo_efetivo = modelo_para_tarefa(provedor, modelo, TarefaTexto)
-  porta.gerar_texto(prompt, historico, modelo_efetivo)
+  porta.gerar_texto(instrucao_sistema, prompt, historico, modelo_efetivo)
   |> result.try(recusa_conteudo.verificar)
 }
 

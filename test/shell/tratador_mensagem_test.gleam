@@ -453,7 +453,7 @@ pub fn followup_de_video_recusado_nao_cai_para_conversa_sem_video_test() {
   let ia =
     ia_porta.IAPorta(
       ..portas_fake.ia_ok("não deveria ser entregue"),
-      gerar_texto: fn(_, _, _) {
+      gerar_texto: fn(_, _, _, _) {
         process.send(textos, Nil)
         Ok("não deveria ser entregue")
       },
@@ -570,7 +570,7 @@ pub fn ia_recebe_historico_uma_vez_e_limitado_test() {
   let ia =
     ia_porta.IAPorta(
       ..portas_fake.ia_ok("ok"),
-      gerar_texto: fn(prompt, hist, _) {
+      gerar_texto: fn(_, prompt, hist, _) {
         process.send(chamadas, #(prompt, hist))
         Ok("ok")
       },
