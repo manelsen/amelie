@@ -10,6 +10,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  packages: write
 
 concurrency:
   group: update-whatsmeow
@@ -20,6 +21,9 @@ jobs:
     name: Atualizar e validar whatsmeow
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+      merge_sha: ${{ steps.merge.outputs.merge_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +86,7 @@ jobs:
           fi
 
       - name: Abrir PR e fazer auto-merge
+        id: merge
         if: steps.bump.outputs.changed == 'true' && steps.validar.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -118,6 +123,11 @@ jobs:
           fi
 
           gh pr merge "$pr_url" --merge --delete-branch
+
+          git fetch origin master
+          merge_sha=$(git rev-parse origin/master)
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+          echo "merge_sha=${merge_sha}" >> "$GITHUB_OUTPUT"
 
           if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_ADMIN_CHAT_ID" ]; then
             msg="✅ whatsmeow atualizado e mergeado na master: ${NEW_VER}\nPR: ${pr_url}"
@@ -170,3 +180,12 @@ jobs:
           fi
 
           exit 1
+
+  publicar:
+    name: Publicar imagens no GHCR
+    needs: atualizar
+    if: needs.atualizar.outputs.merged == 'true'
+    uses: ./.github/workflows/publish-ghcr.yml
+    with:
+      ref: ${{ needs.atualizar.outputs.merge_sha }}
+    secrets: inherit

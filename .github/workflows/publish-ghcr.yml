@@ -13,6 +13,13 @@ on:
       - manifest.toml
       - .github/workflows/publish-ghcr.yml
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit SHA ou ref a construir"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -39,6 +46,8 @@ jobs:
             image: amelie
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Login no GHCR
         env:
@@ -66,3 +75,5 @@ jobs:
 
           docker push "${image}:latest"
           docker push "${image}:sha-${short_sha}"
+          docker manifest inspect "${image}:sha-${short_sha}" >/dev/null
+          echo "Verificado no GHCR: ${image}:sha-${short_sha}"
