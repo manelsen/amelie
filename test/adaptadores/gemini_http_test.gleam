@@ -316,3 +316,81 @@ pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
     |> gemini_http.corpo_para_texto
   string.contains(midia_15_json, "thinkingConfig") |> should.be_false
 }
+
+pub fn corpo_resumo_flex_envia_service_tier_no_topo_test() {
+  let corpo_json =
+    gemini_http.corpo_resumo_flex_para_modelo(
+      "Resuma o bloco",
+      "gemini-4-hydrogen",
+    )
+    |> gemini_http.corpo_para_texto
+
+  json.parse(corpo_json, decode.at(["serviceTier"], decode.string))
+  |> should.equal(Ok("flex"))
+  json.parse(
+    corpo_json,
+    decode.at(["generationConfig", "maxOutputTokens"], decode.int),
+  )
+  |> should.equal(Ok(4096))
+  json.parse(
+    corpo_json,
+    decode.at(
+      ["generationConfig", "thinkingConfig", "thinkingLevel"],
+      decode.string,
+    ),
+  )
+  |> should.equal(Ok("low"))
+  configuracoes_de_seguranca(corpo_json)
+  |> should.equal(seguranca_esperada)
+}
+
+pub fn executar_resumo_com_fallback_usa_flex_quando_ok_test() {
+  let chamou_standard = process.new_subject()
+  let res =
+    gemini_http.executar_resumo_com_fallback(fn() { Ok("resumo flex") }, fn() {
+      process.send(chamou_standard, True)
+      Ok("resumo standard")
+    })
+
+  res |> should.equal(Ok("resumo flex"))
+  process.receive(chamou_standard, 0) |> should.be_error
+}
+
+pub fn executar_resumo_com_fallback_cai_para_standard_em_erro_transitorio_test() {
+  let erros = [
+    erro.ia_status("Gemini", 503),
+    erro.ia_status("Gemini", 429),
+    erro.ia_status("Gemini", 500),
+    erro.comunicacao("timeout"),
+  ]
+  list.each(erros, fn(e) {
+    gemini_http.executar_resumo_com_fallback(fn() { Error(e) }, fn() {
+      Ok("resumo standard")
+    })
+    |> should.equal(Ok("resumo standard"))
+  })
+}
+
+pub fn executar_resumo_com_fallback_nao_cai_em_erro_definitivo_test() {
+  let chamou_standard = process.new_subject()
+  let erros = [
+    erro.conteudo_recusado("finishReason=SAFETY"),
+    erro.ia_status("Gemini", 400),
+    erro.ia_status("Gemini", 401),
+    erro.ia_status("Gemini", 403),
+  ]
+  list.each(erros, fn(e) {
+    gemini_http.executar_resumo_com_fallback(fn() { Error(e) }, fn() {
+      process.send(chamou_standard, True)
+      Ok("resumo standard")
+    })
+    |> should.equal(Error(e))
+  })
+  process.receive(chamou_standard, 0) |> should.be_error
+}
+
+pub fn modelo_suporta_flex_apenas_gemini_4_test() {
+  gemini_http.modelo_suporta_flex("gemini-4-hydrogen") |> should.be_true
+  gemini_http.modelo_suporta_flex("gemini-3.5-flash-lite") |> should.be_false
+  gemini_http.modelo_suporta_flex("gemini-2.5-flash") |> should.be_false
+}
