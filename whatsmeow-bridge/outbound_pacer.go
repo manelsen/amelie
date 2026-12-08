@@ -94,9 +94,53 @@ func (p *outboundPacer) composingDuration(textLen int) time.Duration {
 
 // sleepComposing aguarda um intervalo humano proporcional ao texto após sinalizar "digitando...".
 func (p *outboundPacer) sleepComposing(ctx context.Context, textLen int) error {
-	d := p.composingDuration(textLen)
+	return sleepContext(ctx, p.composingDuration(textLen))
+}
+
+// readDelayDuration calcula uma pausa humana curta entre marcar a mensagem como
+// lida e iniciar "digitando...". Retorna 0 quando composingDelay <= 0.
+func (p *outboundPacer) readDelayDuration() time.Duration {
+	if p == nil || p.composingDelay <= 0 {
+		return 0
+	}
+	base := min(400*time.Millisecond, p.composingDelay/3)
+	jitterMax := min(500*time.Millisecond, p.composingDelay/3)
+	var jitter time.Duration
+	if jitterMax > 0 {
+		jitter = time.Duration(rand.Int64N(int64(jitterMax) + 1))
+	}
+	return base + jitter
+}
+
+func (p *outboundPacer) sleepReadDelay(ctx context.Context) error {
+	return sleepContext(ctx, p.readDelayDuration())
+}
+
+// reactDelayDuration calcula uma pausa humana antes de enviar uma reação,
+// evitando reações instantâneas (~50 ms) quando o pacer está ocioso.
+func (p *outboundPacer) reactDelayDuration() time.Duration {
+	if p == nil || p.composingDelay <= 0 {
+		return 0
+	}
+	base := min(600*time.Millisecond, p.composingDelay/2)
+	jitterMax := min(750*time.Millisecond, p.composingDelay/2)
+	var jitter time.Duration
+	if jitterMax > 0 {
+		jitter = time.Duration(rand.Int64N(int64(jitterMax) + 1))
+	}
+	return base + jitter
+}
+
+func (p *outboundPacer) sleepReactDelay(ctx context.Context) error {
+	return sleepContext(ctx, p.reactDelayDuration())
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if d <= 0 {
-		return ctx.Err()
+		return nil
 	}
 	timer := time.NewTimer(d)
 	select {

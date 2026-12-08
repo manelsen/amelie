@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"time"
 
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -22,6 +24,11 @@ func (b *Bridge) handleEvent(rawEvt interface{}) {
 	case *events.Connected:
 		b.clearConnectionError()
 		b.handleConnectedChipCheck()
+		if c := b.wa(); c != nil && c.IsConnected() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = c.SendPresence(ctx, types.PresenceAvailable)
+			cancel()
+		}
 		log.Printf("[WhatsApp] Conectado e autenticado")
 		b.avisarVolta()
 	case *events.Disconnected:

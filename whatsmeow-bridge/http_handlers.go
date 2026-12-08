@@ -69,13 +69,15 @@ func (b *Bridge) handleSend(w http.ResponseWriter, r *http.Request) {
 
 	err = b.pacer.run(r.Context(), func() error {
 		if c := b.wa(); c != nil {
-			if req.QuotedMessageID != "" && req.QuotedSender != "" {
-				if senderJID, parseErr := types.ParseJID(req.QuotedSender); parseErr == nil {
-					_ = c.MarkRead(r.Context(), []types.MessageID{req.QuotedMessageID}, time.Now(), jid, senderJID)
-				}
-			}
-			_ = c.SendChatPresence(r.Context(), jid, types.ChatPresenceComposing, types.ChatPresenceMediaText)
-			if err := b.pacer.sleepComposing(r.Context(), utf8.RuneCountInString(req.Text)); err != nil {
+			if err := prepareSendPresence(
+				r.Context(),
+				b.pacer,
+				c,
+				jid,
+				req.QuotedMessageID,
+				req.QuotedSender,
+				utf8.RuneCountInString(req.Text),
+			); err != nil {
 				return err
 			}
 		}
@@ -165,20 +167,20 @@ func (b *Bridge) handleReact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg := &waProto.Message{
-		ReactionMessage: &waProto.ReactionMessage{
-			Key: &waProto.MessageKey{
-				RemoteJID:   proto.String(req.ChatID),
-				FromMe:      proto.Bool(false),
-				ID:          proto.String(req.MessageID),
-				Participant: proto.String(req.Sender),
-			},
-			Text:              proto.String(req.Emoji),
-			SenderTimestampMS: proto.Int64(time.Now().UnixMilli()),
-		},
-	}
+	msg := buildReactionMessage(chatJID, req, time.Now())
 
 	err = b.pacer.run(r.Context(), func() error {
+		if err := b.pacer.sleepReactDelay(r.Context()); err != nil {
+			return err
+		}
+		if c := b.wa(); c != nil && req.MessageID != "" && req.Sender != "" {
+			if senderJID, parseErr := types.ParseJID(req.Sender); parseErr == nil {
+				_ = c.MarkRead(r.Context(), []types.MessageID{req.MessageID}, time.Now(), chatJID, senderJID)
+			}
+		}
+		if err := r.Context().Err(); err != nil {
+			return err
+		}
 		_, sendErr := b.sendMessageWithRetry(r.Context(), chatJID, msg)
 		return sendErr
 	})
@@ -196,6 +198,61 @@ func (b *Bridge) handleReact(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+type chatPresenceClient interface {
+	MarkRead(ctx context.Context, ids []types.MessageID, timestamp time.Time, chat types.JID, sender types.JID, receiptType ...types.ReceiptType) error
+	SendChatPresence(ctx context.Context, jid types.JID, state types.ChatPresence, media types.ChatPresenceMedia) error
+}
+
+// prepareSendPresence replica o ritmo do WhatsApp Web antes do envio:
+// MarkRead -> pausa curta de leitura -> Composing -> pausa de digitação -> Paused.
+func prepareSendPresence(
+	ctx context.Context,
+	p *outboundPacer,
+	c chatPresenceClient,
+	jid types.JID,
+	quotedMsgID string,
+	quotedSender string,
+	textLen int,
+) error {
+	if c == nil {
+		return ctx.Err()
+	}
+	if quotedMsgID != "" && quotedSender != "" {
+		if senderJID, parseErr := types.ParseJID(quotedSender); parseErr == nil {
+			_ = c.MarkRead(ctx, []types.MessageID{quotedMsgID}, time.Now(), jid, senderJID)
+			if err := p.sleepReadDelay(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	_ = c.SendChatPresence(ctx, jid, types.ChatPresenceComposing, types.ChatPresenceMediaText)
+	if err := p.sleepComposing(ctx, textLen); err != nil {
+		return err
+	}
+	_ = c.SendChatPresence(ctx, jid, types.ChatPresencePaused, types.ChatPresenceMediaText)
+	return ctx.Err()
+}
+
+// buildReactionMessage monta ReactionMessage alinhado ao WhatsApp Web:
+// Participant só é preenchido em grupos (@g.us), nunca em chats 1:1.
+func buildReactionMessage(chatJID types.JID, req ReactRequest, now time.Time) *waProto.Message {
+	key := &waProto.MessageKey{
+		RemoteJID: proto.String(req.ChatID),
+		FromMe:    proto.Bool(false),
+		ID:        proto.String(req.MessageID),
+	}
+	if chatJID.Server == types.GroupServer && req.Sender != "" {
+		key.Participant = proto.String(req.Sender)
+	}
+	return &waProto.Message{
+		ReactionMessage: &waProto.ReactionMessage{
+			Key:               key,
+			Text:              proto.String(req.Emoji),
+			SenderTimestampMS: proto.Int64(now.UnixMilli()),
+		},
+	}
 }
 
 func (b *Bridge) writeWhatsAppOperationError(
