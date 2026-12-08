@@ -76,6 +76,16 @@ pub fn corresponde(id: IdChat, texto: String) -> Bool {
   || { digitos != "" && digitos == apenas_digitos(numero(id)) }
 }
 
+/// Se dois textos de alvo (ex.: `/ban` e `/unban`) apontam para o mesmo
+/// identificador: texto exato ou os mesmos dígitos não vazios.
+pub fn alvos_equivalentes(a: String, b: String) -> Bool {
+  let a = string.trim(a)
+  let b = string.trim(b)
+  let da = apenas_digitos(a)
+  let db = apenas_digitos(b)
+  { a != "" && a == b } || { da != "" && da == db }
+}
+
 /// Forma legível do ID para painéis e alertas (telefone formatado, LID,
 /// grupo ou número do Telegram).
 pub fn formatar_legivel(id: IdChat) -> String {

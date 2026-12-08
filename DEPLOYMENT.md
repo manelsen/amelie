@@ -198,7 +198,7 @@ Para evitar adições indesejadas em grupos, configure no celular do bot **Confi
 curl -s -H "X-Amelie-Bridge-Token: $BRIDGE_TOKEN" http://127.0.0.1:4001/health
 ```
 
-No Telegram, o administrador configurado em `TELEGRAM_ADMIN_CHAT_ID` dispõe de `/status`, `/reset_whatsapp`, `/parear <numero>`, `/unban <chat_id>` e `/spammers` em conversa privada.
+No Telegram, o administrador configurado em `TELEGRAM_ADMIN_CHAT_ID` dispõe de `/status`, `/reset_whatsapp`, `/parear <numero>`, `/ban <chat_id>`, `/unban <chat_id>` e `/spammers` em conversa privada.
 
 ## Backup e restauração
 

@@ -336,6 +336,9 @@ pub fn spammers_admin_lista_registros_test() {
         ])
       },
       contar: fn() { Ok(1) },
+      banir: fn(_, _) { Ok(Nil) },
+      desbanir: fn(_) { Ok(False) },
+      listar_banidos: fn() { Ok([]) },
     )
   let portas =
     Portas(

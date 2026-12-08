@@ -8,8 +8,10 @@ import dominio/spammer.{
   type IncidenteSpam, type ResumoSpammer, IncidenteSpam, ResumoSpammer,
 }
 import gleam/dynamic/decode
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import gleam/string
 import portas/spammer_porta.{type SpammerPorta, SpammerPorta}
 import sqlight
 
@@ -24,7 +26,12 @@ const schema =
   criado_em INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX IF NOT EXISTS idx_incidentes_spam_telefone ON incidentes_spam(telefone);
-CREATE INDEX IF NOT EXISTS idx_incidentes_spam_criado_em ON incidentes_spam(criado_em);"
+CREATE INDEX IF NOT EXISTS idx_incidentes_spam_criado_em ON incidentes_spam(criado_em);
+CREATE TABLE IF NOT EXISTS banimentos (
+  alvo TEXT PRIMARY KEY,
+  motivo TEXT NOT NULL DEFAULT '',
+  criado_em INTEGER NOT NULL DEFAULT (unixepoch())
+);"
 
 pub fn criar(conn: sqlight.Connection) -> SpammerPorta {
   criar_par(sqlite_aux.uma(conn))
@@ -39,6 +46,9 @@ pub fn criar_par(conns: Conexoes) -> SpammerPorta {
     listar_recentes: fn(limite) { listar_recentes(conns.leitura, limite) },
     listar_top: fn(limite) { listar_top(conns.leitura, limite) },
     contar: fn() { contar(conns.leitura) },
+    banir: fn(alvo, motivo) { banir(conns.escrita, alvo, motivo) },
+    desbanir: fn(alvo) { desbanir(conns, alvo) },
+    listar_banidos: fn() { listar_banidos(conns.leitura) },
   )
 }
 
@@ -99,6 +109,49 @@ fn listar_top(
 
 fn contar(conn: sqlight.Connection) -> Result(Int, Erro) {
   sqlite_aux.contar_linhas(conn, "SELECT COUNT(*) FROM incidentes_spam", [])
+}
+
+fn banir(
+  conn: sqlight.Connection,
+  alvo: String,
+  motivo: String,
+) -> Result(Nil, Erro) {
+  sqlite_aux.executar(
+    conn,
+    "INSERT OR REPLACE INTO banimentos (alvo, motivo, criado_em)
+     VALUES (?, ?, unixepoch())",
+    [sqlight.text(string.trim(alvo)), sqlight.text(motivo)],
+  )
+}
+
+fn listar_banidos(conn: sqlight.Connection) -> Result(List(String), Erro) {
+  sqlite_aux.consultar(
+    conn,
+    "SELECT alvo FROM banimentos ORDER BY criado_em DESC, alvo ASC",
+    [],
+    decode.at([0], decode.string),
+  )
+}
+
+fn desbanir(conns: Conexoes, alvo: String) -> Result(Bool, Erro) {
+  use banidos <- result.try(listar_banidos(conns.leitura))
+  let correspondentes =
+    list.filter(banidos, id_chat.alvos_equivalentes(_, alvo))
+  case correspondentes {
+    [] -> Ok(False)
+    alvos -> {
+      use _ <- result.try(
+        list.try_each(alvos, fn(salvo) {
+          sqlite_aux.executar(
+            conns.escrita,
+            "DELETE FROM banimentos WHERE alvo = ?",
+            [sqlight.text(salvo)],
+          )
+        }),
+      )
+      Ok(True)
+    }
+  }
 }
 
 fn decoder_incidente() -> decode.Decoder(option.Option(IncidenteSpam)) {

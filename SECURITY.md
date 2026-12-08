@@ -23,7 +23,7 @@ Em produção, o bridge Go (`amelie-bridge`) e a aplicação Gleam (`amelie-app`
 - `BRIDGE_TOKEN` obrigatório (mínimo 32 caracteres aleatórios) validado via `X-Amelie-Bridge-Token` em todas as rotas do bridge e nos webhooks internos `/webhook` e `/webhook/bridge-event`.
 - `GET /health` sem autenticação retorna apenas status agregado (`ok`, `degraded` ou `error`); detalhes internos exigem `X-Amelie-Bridge-Token`.
 - Webhook do Telegram exige `TELEGRAM_SECRET_TOKEN`. Quando vazio, o endpoint HTTP fica fechado e apenas o long polling opera.
-- Comandos administrativos no Telegram (`/status`, `/reset_whatsapp`, `/parear`, `/unban`, `/spammers`) exigem `TELEGRAM_ADMIN_CHAT_ID` configurado e correspondência exata de remetente e chat em conversa privada.
+- Comandos administrativos no Telegram (`/status`, `/reset_whatsapp`, `/parear`, `/ban`, `/unban`, `/spammers`) exigem `TELEGRAM_ADMIN_CHAT_ID` configurado e correspondência exata de remetente e chat em conversa privada.
 
 ### Mídia, SSRF e injeção
 

@@ -307,6 +307,9 @@ pub fn spammer_noop() -> SpammerPorta {
     listar_recentes: fn(_) { Ok([]) },
     listar_top: fn(_) { Ok([]) },
     contar: fn() { Ok(0) },
+    banir: fn(_, _) { Ok(Nil) },
+    desbanir: fn(_) { Ok(False) },
+    listar_banidos: fn() { Ok([]) },
   )
 }
 
@@ -332,6 +335,9 @@ pub fn spammer_capturar(ref: process.Subject(EventoSpammer)) -> SpammerPorta {
     listar_recentes: fn(_) { Ok([]) },
     listar_top: fn(_) { Ok([]) },
     contar: fn() { Ok(0) },
+    banir: fn(_, _) { Ok(Nil) },
+    desbanir: fn(_) { Ok(False) },
+    listar_banidos: fn() { Ok([]) },
   )
 }
 

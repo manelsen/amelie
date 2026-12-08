@@ -39,8 +39,10 @@ pub type MensagemAntiSpam {
     agora_ms: Int,
     resposta: Subject(anti_spam.DecisaoAntiSpam),
   )
+  Banir(alvo: String, resposta: Subject(Result(Bool, String)))
   Desbloquear(alvo: String, resposta: Subject(Bool))
   ContarSilenciados(agora_ms: Int, resposta: Subject(Int))
+  ContarBanidos(resposta: Subject(Int))
   EmQuarentena(
     chat_id: IdChat,
     atrasada: Bool,
@@ -67,7 +69,14 @@ type Estado {
 pub fn iniciar(
   admin_chat_id: Option(IdChat),
 ) -> Result(AntiSpam, actor.StartError) {
-  iniciar_actor(None, admin_chat_id)
+  iniciar_com_banidos(admin_chat_id, [])
+}
+
+pub fn iniciar_com_banidos(
+  admin_chat_id: Option(IdChat),
+  banidos: List(String),
+) -> Result(AntiSpam, actor.StartError) {
+  iniciar_actor_com_banidos(None, admin_chat_id, banidos)
   |> result.map(fn(started) { started.data })
 }
 
@@ -75,8 +84,19 @@ pub fn iniciar_actor(
   name: Option(process.Name(MensagemAntiSpam)),
   admin_chat_id: Option(IdChat),
 ) -> Result(actor.Started(AntiSpam), actor.StartError) {
+  iniciar_actor_com_banidos(name, admin_chat_id, [])
+}
+
+pub fn iniciar_actor_com_banidos(
+  name: Option(process.Name(MensagemAntiSpam)),
+  admin_chat_id: Option(IdChat),
+  banidos: List(String),
+) -> Result(actor.Started(AntiSpam), actor.StartError) {
   ator_vivo.iniciar_ator(
-    Estado(dados: anti_spam.novo_estado(), admin_chat_id: admin_chat_id),
+    Estado(
+      dados: anti_spam.novo_estado_com_banidos(banidos),
+      admin_chat_id: admin_chat_id,
+    ),
     tratar,
     name,
   )
@@ -86,7 +106,17 @@ pub fn supervisionado(
   name: process.Name(MensagemAntiSpam),
   admin_chat_id: Option(IdChat),
 ) -> supervision.ChildSpecification(AntiSpam) {
-  supervision.worker(fn() { iniciar_actor(Some(name), admin_chat_id) })
+  supervisionado_com_banidos(name, admin_chat_id, fn() { [] })
+}
+
+pub fn supervisionado_com_banidos(
+  name: process.Name(MensagemAntiSpam),
+  admin_chat_id: Option(IdChat),
+  carregar_banidos: fn() -> List(String),
+) -> supervision.ChildSpecification(AntiSpam) {
+  supervision.worker(fn() {
+    iniciar_actor_com_banidos(Some(name), admin_chat_id, carregar_banidos())
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -136,6 +166,19 @@ fn tratar(
       actor.continue(Estado(..estado, dados: novos_dados))
     }
 
+    Banir(alvo, resposta) -> {
+      case anti_spam.banir(estado.dados, alvo, estado.admin_chat_id) {
+        Ok(#(novos_dados, inserido)) -> {
+          process.send(resposta, Ok(inserido))
+          actor.continue(Estado(..estado, dados: novos_dados))
+        }
+        Error(motivo) -> {
+          process.send(resposta, Error(motivo))
+          actor.continue(estado)
+        }
+      }
+    }
+
     Desbloquear(alvo, resposta) -> {
       let #(novos_dados, ok) = anti_spam.desbloquear(estado.dados, alvo)
       process.send(resposta, ok)
@@ -145,6 +188,11 @@ fn tratar(
     ContarSilenciados(agora_ms, resposta) -> {
       let count = anti_spam.contar_silenciados(estado.dados, agora_ms)
       process.send(resposta, count)
+      actor.continue(estado)
+    }
+
+    ContarBanidos(resposta) -> {
+      process.send(resposta, anti_spam.contar_banidos(estado.dados))
       actor.continue(estado)
     }
 
@@ -217,12 +265,27 @@ pub fn verificar_atrasada(
   |> decisao_ou_permitir("verificar_atrasada")
 }
 
+/// Aplica banimento permanente em memória.
+pub fn banir(
+  actor: AntiSpam,
+  alvo: String,
+) -> Result(Result(Bool, String), Nil) {
+  chamar(actor, fn(resposta) { Banir(alvo, resposta) })
+  |> registrar_sem_resposta("banir")
+}
+
 /// `Ok(True)` se o alvo estava bloqueado e foi liberado, `Ok(False)` se não
 /// estava. `Error(Nil)` se o ator não respondeu: o chamador não pode afirmar
 /// que o alvo "não estava em quarentena".
 pub fn desbloquear(actor: AntiSpam, alvo: String) -> Result(Bool, Nil) {
   chamar(actor, fn(resposta) { Desbloquear(alvo, resposta) })
   |> registrar_sem_resposta("desbloquear")
+}
+
+/// Quantos chats estão banidos permanentemente.
+pub fn contar_banidos(actor: AntiSpam) -> Result(Int, Nil) {
+  chamar(actor, fn(resposta) { ContarBanidos(resposta) })
+  |> registrar_sem_resposta("contar_banidos")
 }
 
 /// Ver `anti_spam.em_quarentena`. Não muda o estado.

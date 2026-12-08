@@ -21,6 +21,7 @@ pub type Acao {
   SolicitarPareamento(chat_id: IdChat, args: String)
   ConsultarStatus(chat_id: IdChat)
   ResetarWhatsApp(chat_id: IdChat, args: String)
+  BanirChat(chat_id: IdChat, alvo: String)
   DesbloquearChat(chat_id: IdChat, alvo: String)
   ConsultarSpammers(chat_id: IdChat)
   NaoResponder
