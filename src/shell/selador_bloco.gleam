@@ -5,6 +5,7 @@ import core/prompt/montador
 import dominio/erro.{type Erro}
 import dominio/id_chat.{type IdChat}
 import gleam/bool
+import gleam/int
 import gleam/list
 import gleam/result
 import logging
@@ -12,7 +13,10 @@ import portas/historico_porta.{type HistoricoPorta}
 import shell/sistema
 import shell/tarefa_isolada
 
-const timeout_selagem_ms = 60_000
+/// Timeout da selagem assíncrona em background (3 min). Mantido acima de
+/// `cliente_http.timeout_ia_ms` (120s) para comportar latência do Gemini Flex
+/// e eventual fallback para Standard.
+pub const timeout_selagem_ms = 180_000
 
 /// Dispara em segundo plano a verificação e selagem de um bloco imutável caso
 /// os turnos abertos tenham atingido o limiar (`>= 10` turnos ou `>= 12.000`
@@ -41,10 +45,18 @@ pub fn selar_se_necessario(
         sistema.liberar_trava(chave)
         case desfecho {
           tarefa_isolada.Terminou -> Nil
-          tarefa_isolada.Quebrou | tarefa_isolada.Estourou ->
+          tarefa_isolada.Estourou ->
             logging.log(
               logging.Warning,
-              "SeladorBloco: tarefa interrompida para "
+              "SeladorBloco: timeout após "
+                <> int.to_string(timeout_selagem_ms / 1000)
+                <> "s para "
+                <> privacidade.mascarar(chat_id),
+            )
+          tarefa_isolada.Quebrou ->
+            logging.log(
+              logging.Warning,
+              "SeladorBloco: tarefa quebrada para "
                 <> privacidade.mascarar(chat_id),
             )
         }
