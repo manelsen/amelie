@@ -1,3 +1,4 @@
+import adaptadores/cliente_http
 import adaptadores/historico_sqlite
 import dominio/mensagem.{TurnoAssistente, TurnoUsuario}
 import gleam/erlang/process
@@ -82,4 +83,10 @@ pub fn selar_se_necessario_evita_chamadas_concorrentes_duplicadas_test() {
   // Apenas 1 chamada de LLM deve ocorrer; a segunda encontra a trava ocupada.
   process.receive(chamadas, 1000) |> should.be_ok
   process.receive(chamadas, 200) |> should.be_error
+}
+
+pub fn timeout_selagem_comporta_timeout_ia_e_fallback_flex_test() {
+  { selador_bloco.timeout_selagem_ms >= cliente_http.timeout_ia_ms }
+  |> should.be_true
+  selador_bloco.timeout_selagem_ms |> should.equal(180_000)
 }
