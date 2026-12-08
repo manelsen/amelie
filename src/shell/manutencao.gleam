@@ -177,11 +177,11 @@ pub fn executar(transacoes: TransacaoPorta) -> Nil {
 /// Executa ciclo completo de manutenção: mídias órfãs, contextos de vídeo
 /// expirados (incluindo deleção remota no provedor) e limpeza de banco.
 pub fn executar_completo(deps: DependenciasManutencao) -> Nil {
-  logging.log(logging.Info, "Manutenção: varrendo mídias temporárias órfãs")
+  logging.log(logging.Debug, "Manutenção: varrendo mídias temporárias órfãs")
   case arquivos_temporarios.limpar_antigos(max_idade_midia_segundos) {
     Ok(qtd) ->
       logging.log(
-        logging.Info,
+        logging.Debug,
         "Manutenção: limpeza de mídias concluída ("
           <> int.to_string(qtd)
           <> " arquivos removidos)",
@@ -203,7 +203,7 @@ pub fn executar_completo(deps: DependenciasManutencao) -> Nil {
         )
       })
       logging.log(
-        logging.Info,
+        logging.Debug,
         "Manutenção: limpeza de contextos de vídeo concluída ("
           <> int.to_string(list.length(uris))
           <> " removidos)",
@@ -218,19 +218,16 @@ pub fn executar_completo(deps: DependenciasManutencao) -> Nil {
   }
 
   logging.log(
-    logging.Info,
+    logging.Debug,
     "Manutenção: limpando transações antigas e otimizando banco",
   )
   case deps.transacoes.limpar_antigas() {
-    Ok(_) ->
-      logging.log(
-        logging.Info,
-        "Manutenção: limpeza de transações e otimização do banco concluída",
-      )
+    Ok(_) -> Nil
     Error(e) ->
       logging.log(
         logging.Warning,
         "Manutenção: falha na limpeza de transações: " <> erro.descricao(e),
       )
   }
+  logging.log(logging.Info, "Manutenção concluída")
 }
