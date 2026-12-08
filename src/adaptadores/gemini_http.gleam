@@ -111,19 +111,85 @@ fn gerar_resumo(
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
-  let body = corpo_resumo_para_modelo(prompt, modelo)
-  use resp_body <- result.try(post_gemini(
-    api_key,
-    prefixo_permitido,
-    modelo,
-    body,
-  ))
-  extrair_texto_resposta(resp_body)
+  executar_resumo_com_fallback(
+    fn() {
+      let body = corpo_resumo_flex_para_modelo(prompt, modelo)
+      use resp_body <- result.try(post_gemini(
+        api_key,
+        prefixo_permitido,
+        modelo,
+        body,
+      ))
+      extrair_texto_resposta(resp_body)
+    },
+    fn() {
+      let body = corpo_resumo_para_modelo(prompt, modelo)
+      use resp_body <- result.try(post_gemini(
+        api_key,
+        prefixo_permitido,
+        modelo,
+        body,
+      ))
+      extrair_texto_resposta(resp_body)
+    },
+  )
+}
+
+/// Tenta resumir no tier Flex (~50% de desconto) e faz fallback imediato para
+/// Standard quando o servidor retorna erro transitório/capacidade (503, 429,
+/// 5xx, transporte ou timeout). Erros definitivos (400/401/403 ou recusa de
+/// conteúdo) não disparam fallback.
+pub fn executar_resumo_com_fallback(
+  tentar_flex: fn() -> Result(String, Erro),
+  tentar_standard: fn() -> Result(String, Erro),
+) -> Result(String, Erro) {
+  case tentar_flex() {
+    Ok(resumo) -> Ok(resumo)
+    Error(e) ->
+      case deve_fazer_fallback_flex(e) {
+        True -> {
+          logging.log(
+            logging.Warning,
+            "[Gemini] Resumo Flex indisponível ("
+              <> erro.descricao(e)
+              <> "); fazendo fallback para Standard",
+          )
+          tentar_standard()
+        }
+        False -> Error(e)
+      }
+  }
+}
+
+fn deve_fazer_fallback_flex(e: Erro) -> Bool {
+  case e {
+    erro.ErroIA(erro.IATransitoria, _)
+    | erro.ErroIA(erro.IAServicoIndisponivel, _)
+    | erro.ErroComunicacao(erro.ComunicacaoTransitoria, _)
+    | erro.ErroTimeout(_) -> True
+    _ -> False
+  }
 }
 
 /// Corpo de sumarização de bloco de histórico: `maxOutputTokens: 4096`.
 pub fn corpo_resumo_bloco(prompt: String) -> CorpoGemini {
   corpo_resumo_para_modelo(prompt, "gemini-3.5-flash-lite")
+}
+
+/// Corpo de sumarização de bloco no tier Flex (`serviceTier: "flex"` no topo
+/// do JSON), com ~50% de desconto para tarefas assíncronas tolerantes à latência.
+pub fn corpo_resumo_flex_para_modelo(
+  prompt: String,
+  modelo: String,
+) -> CorpoGemini {
+  montar_corpo(
+    [
+      #("serviceTier", json.string("flex")),
+      #("contents", json.preprocessed_array([conteudo_json("user", prompt)])),
+    ],
+    4096,
+    pensamento_para_texto(modelo),
+  )
 }
 
 /// Corpo de sumarização de bloco calibrado pelo modelo (`gemini-3*`/`gemini-4-*`
