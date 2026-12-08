@@ -1,33 +1,95 @@
-# Repository Guidelines
+# AGENTS.md
 
-## Project Structure & Module Organization
+Guia técnico único para desenvolvedores e agentes trabalhando no repositório `manelsen/amelie`.
 
-This is a Gleam/BEAM WhatsApp bot with a small Go bridge. Main Gleam code lives in `src/`: `dominio/` holds domain types, `core/` contains pure business logic, `portas/` defines interfaces, `adaptadores/` implements external services and SQLite persistence, and `shell/` coordinates runtime effects such as queues, metrics, and handlers. Tests mirror this layout under `test/`, with reusable fixtures in `test/helpers/`. Runtime configuration is in `config/providers.yaml`, `.env.example`, `Dockerfile`, `docker-compose.yml`, and `entrypoint.sh`. The WhatsApp bridge lives in `whatsmeow-bridge/`.
+## Visão geral
 
-## Build, Test, and Development Commands
+A Amélie é uma assistente de acessibilidade multimodal para WhatsApp e Telegram, escrita em Gleam (alvo Erlang/OTP na BEAM) com uma ponte Go para WhatsApp (`whatsmeow-bridge/`).
 
-- `gleam deps download`: fetch Gleam dependencies from `gleam.toml`.
-- `gleam test`: run the Gleam test suite with Gleeunit.
-- `gleam format`: format Gleam source and tests before committing.
-- `gleam run`: run the Gleam app locally; configure `.env` (including `BRIDGE_TOKEN` with at least 32 characters) and ensure a bridge is available.
-- `cd whatsmeow-bridge && go test -race -count=1 ./...`: run bridge unit tests.
-- `cd whatsmeow-bridge && go build .`: build the bridge binary.
-- `docker compose up --build`: build and run the full app plus bridge wiring locally.
+- **Aplicação Gleam (`src/`):** domínio tipado, core funcional puro, portas, adaptadores HTTP/SQLite e atores OTP.
+- **Ponte WhatsApp (`whatsmeow-bridge/`):** serviço Go baseado em `go.mau.fi/whatsmeow` que mantém a sessão WhatsApp, fila de webhooks persistente (`webhook_queue.db`), download de mídias no spool privado `0700` e busca web segura (`/fetch`).
+- **Canal Telegram:** integração nativa na aplicação Gleam com a Bot API (long polling supervisionado e webhook autenticado opcional).
 
-## Coding Style & Naming Conventions
+## Arquitetura hexagonal
 
-Follow standard Gleam formatting: two-space indentation, pipeline-friendly transformations, and explicit result handling. Keep core modules pure where possible; external effects belong in `adaptadores/` or `shell/`. Existing code uses Portuguese module and function names, for example `processar_texto`, `mensagem`, and `config_padrao`; keep new names consistent with nearby code. Go bridge code should use `gofmt` and idiomatic table-driven tests.
+O código Gleam segue arquitetura hexagonal estrita, validada em CI por `test/arquitetura_test.gleam`:
 
-## Testing Guidelines
+```text
+src/
+├── dominio/          Tipos puros de domínio (Mensagem, Acao, Erro, Config, IdChat)
+├── core/             Lógica funcional pura (comandos, prompts, extração HTML, anti-spam, métricas)
+├── portas/           Contratos de entrada e saída (IAPorta, MensageriaPorta, TransacaoPorta, etc.)
+├── adaptadores/      Integrações externas (Gemini, OpenRouter, Telegram, Whatsmeow, SQLite)
+├── shell/            Orquestração de efeitos, filas OTP, manutenção, tratadores de mensagem
+└── amelie_ffi.erl    FFI Erlang mínima (arquivos privados 0700, limpeza de mídia, utilitários BEAM)
+```
 
-Add Gleam tests in `test/**` using `*_test.gleam` files and public functions ending in `_test`. Prefer fixtures from `test/helpers/fixtures.gleam` and fakes from `test/helpers/portas_fake.gleam` over hand-built setup. Cover pure `core/` behavior directly, then add shell or adapter tests only when the change affects runtime coordination. For bridge changes, add or update Go tests in `whatsmeow-bridge/main_test.go`.
+Regras de fronteira:
 
-## Commit & Pull Request Guidelines
+- `dominio/` e `core/` não importam `adaptadores/` nem `shell/`.
+- Funções `@external` ficam restritas à lista explícita verificada em `test/arquitetura_test.gleam`.
+- Testes espelham a estrutura de `src/` sob `test/`, com utilitários compartilhados em `test/helpers/`.
 
-Recent history uses Conventional Commits in Portuguese, such as `fix(whatsapp): renovar midia em erro DNS` and `refactor(dominio): IdChat opaco para chat_id e remetente`. Use `feat`, `fix`, `chore`, or similar types with a narrow scope. PRs should explain behavior changes, mention config or migration impacts, link related issues, and include test results. Include screenshots or logs only for user-visible runtime behavior.
+## Pipeline de IA
 
-- **"shipa"** is the maintainer's one-word go for the whole delivery: branch from the up-to-date default branch, one atomic commit per story (with the failing test run in the message where TDD applies), run the full gates, push, and open a PR (with `Closes #<n>` when there is an issue). Never merge: the maintainer merges after review.
+- Catálogo de provedores e modelos em `config/providers.yaml`.
+- Modelos padrão definidos em `src/dominio/config.gleam`:
+  - `modelo_padrao = "gemini-3.5-flash-lite"` para mídias (imagem, áudio, vídeo, documentos e stickers);
+  - `modelo_texto_padrao = "gemini-4-hydrogen"` para texto e resumos de bloco.
+- Mensagens de texto passam `instrucao_sistema` explícita (`Option(String)`) até `system_instruction` no payload Gemini, sem heurística de divisão de strings.
+- Resumos de bloco (E3) usam `serviceTier: "flex"` apenas em modelos `gemini-4-*` (`modelo_suporta_flex`), com fallback automático para `standard` em erros transitórios ou de capacidade (como HTTP 503).
+- O prefixo recente mantém até 10 blocos para favorecer cache implícito no Gemini, e respostas HTTP 200 registram `usageMetadata` em log (`[Gemini] Uso (...)`).
+- Resiliência na camada `shell/`: cache em memória (`cache_ia.gleam`), retry exponencial seletivo (`ia_resiliente.gleam`) e circuit breaker por provedor (`disjuntor.gleam`).
 
-## Security & Configuration Tips
+## Ponte Go (`whatsmeow-bridge/`)
 
-Do not commit `.env`, `db/`, cookies, API keys, or generated media. Start from `.env.example`, define a random `BRIDGE_TOKEN` (>= 32 characters), keep temporary media isolated under `MEDIA_TEMP_DIR` (`/tmp/amelie-media`), keep provider settings in `config/providers.yaml`, and document any new required environment variable in both places when applicable.
+Invariantes obrigatórios da ponte:
+
+- Autenticação via `X-Amelie-Bridge-Token` (`BRIDGE_TOKEN` com mínimo de 32 caracteres) em todas as rotas.
+- Escuta restrita a `127.0.0.1` (`BRIDGE_HOST=127.0.0.1`).
+- Política estrita de conversas privadas (`chat_policy.go`): aceita apenas `s.whatsapp.net`, `lid`, `hosted` e `hosted.lid`; sai automaticamente de grupos (`g.us`) e descarta broadcasts/canais.
+- Alinhamento ao protocolo WhatsApp Web: `PresenceAvailable` ao conectar, `ChatPresencePaused` antes de `SendMessage`, pausas de leitura/reação e `MessageKey` de DM sem `Participant`.
+- Spool de mídia em `MEDIA_TEMP_DIR` validado como diretório privado `0700`, sem symlink, limite de 50 MiB.
+- Endpoint `/fetch` com validação de IP público no `DialContext` e em cada redirecionamento (proteção SSRF).
+- Recuperação de histórico (`history_recovery.go`): ignora `HistorySync` em troca de chip; em reconexões no mesmo número recupera até 15 mensagens sem resposta das últimas 6h.
+
+## Comandos de desenvolvimento
+
+Pré-requisitos: Gleam `1.19+`, Erlang/OTP `28`, Go `1.26+`.
+
+```bash
+# Gleam
+gleam deps download
+gleam format --check src test
+gleam build --warnings-as-errors
+gleam test
+
+# Ponte Go
+cd whatsmeow-bridge
+gofmt -l .
+go vet ./...
+go test -race -count=1 ./...
+CGO_ENABLED=0 go build -o /dev/null .
+
+# Imagens de container (Podman multi-target)
+podman build --target bridge -t localhost/amelie-bridge:latest .
+podman build --target app    -t localhost/amelie-app:latest .
+
+# Container unificado (Docker Compose)
+docker compose up -d --build
+```
+
+## CI e automação
+
+Workflows em `.github/workflows/`:
+
+- `ci.yml`: formatação, build com `--warnings-as-errors` e `gleam test`; `gofmt`, `go vet`, `go test -race` e `go build` na ponte Go.
+- `pr-agent.yml`: revisão automatizada em pull requests.
+- `update-whatsmeow.yml`: agenda diária que atualiza `go.mau.fi/whatsmeow`, roda os testes Go e abre/faz merge automático do PR quando verde.
+
+## Segurança, privacidade e fluxo de PR
+
+- Nunca commite segredos (`.env`, `.env.bridge`, `.env.app`), bancos (`db/`) ou identificadores reais de usuários (telefones, `@lid`s, mensagens privadas).
+- Sempre mascare identificadores em logs (`privacidade.mascarar` no Gleam, `maskID` no Go).
+- Consulte [SECURITY.md](SECURITY.md) antes de alterar webhooks, download de mídia, `ffprobe`, `/fetch` ou permissões de container.
+- Mantenha 1 Issue por PR, com testes cobrindo caminho feliz e caminho de erro, `gleam format` e `gofmt` limpos.

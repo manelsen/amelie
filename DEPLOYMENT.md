@@ -1,219 +1,224 @@
-# Deployment — Amélie
+# Deployment da Amélie
 
-## Estrutura de Arquivos
+Este guia cobre o deploy em produção com Podman Pod rootless (recomendado), o deploy local com Docker Compose, a referência de variáveis de ambiente, o pareamento do WhatsApp, backups e resolução de problemas.
 
-```text
-amelie/
-├── src/                    # Código Gleam (core funcional, portas, adaptadores, shell)
-├── whatsmeow-bridge/       # Bridge Go (conectividade WhatsApp via whatsmeow)
-├── config/                 # Configuração externa de provedores (providers.yaml)
-├── db/                     # Volume persistente (SQLite da aplicação + sessão WhatsApp)
-├── Dockerfile              # Imagem unificada multi-stage (bridge + app + ffmpeg)
-├── entrypoint.sh           # Inicializa bridge em background e Gleam em foreground
-├── docker-compose.yml      # Definição do serviço unificado
-├── .env.example            # Template de variáveis de ambiente
-└── .env                    # Variáveis locais e chaves de API (NÃO commitar!)
-```
+## Estrutura do repositório
 
-## Deploy
+| Caminho | Função |
+|---|---|
+| `src/` | Aplicação Gleam (`dominio/`, `core/`, `portas/`, `adaptadores/`, `shell/`) |
+| `whatsmeow-bridge/` | Ponte Go para o protocolo WhatsApp (`whatsmeow`) |
+| `config/providers.yaml` | Catálogo de provedores e modelos de IA |
+| `Dockerfile` | Build multi-target: `bridge`, `app` e `all-in-one` (padrão) |
+| `entrypoint-bridge.sh` | Entrypoint dedicado do container `bridge` |
+| `entrypoint-app.sh` | Entrypoint dedicado do container `app` |
+| `entrypoint.sh` | Entrypoint unificado do target `all-in-one` |
+| `deploy/podman/` | Templates `systemd --user` para Podman Pod rootless |
+| `docker-compose.yml` | Serviço unificado para Docker Compose |
+| `.env.example` | Modelo de variáveis de ambiente |
+
+## Deploy recomendado: Podman Pod rootless
+
+O arranjo em Podman Pod separa o bridge Go (`amelie-bridge`, ~37 MB) e a aplicação Gleam (`amelie-app`, ~306 MB) dentro do mesmo Pod (`amelie-pod`):
+
+- ambos compartilham `127.0.0.1` no Pod, mantendo o bridge em `127.0.0.1:8080` sem expor `0.0.0.0`;
+- apenas `127.0.0.1:4001 -> 4000` é publicado no host;
+- `amelie-bridge` acessa apenas `db/bridge/` e `.env.bridge`, sem `ffmpeg`, `python3`, Erlang ou chaves de IA;
+- `amelie-app` acessa apenas `db/app/` e `.env.app`, sem acesso a `whatsapp.db`;
+- o único diretório compartilhado é `%t/amelie-media` (`$XDG_RUNTIME_DIR/amelie-media`, em RAM, permissão `0700`);
+- reiniciar ou reconstruir `amelie-app` não desconecta a sessão do WhatsApp;
+- atualizar `whatsmeow-bridge/` recompila apenas `localhost/amelie-bridge:latest`.
 
 ### Pré-requisitos
-- Docker Engine e Docker Compose (plugin v2 ou binário integrado).
 
-### Passo a Passo
+- Podman rootless com `crun` e `pasta` (ou `slirp4netns`).
+- `/etc/subuid` e `/etc/subgid` configurados para o usuário.
+- Linger habilitado para que os serviços `systemd --user` sobrevivam ao logout e iniciem no boot:
 
 ```bash
-# 1. Copiar o template de variáveis de ambiente
-cp .env.example .env
+loginctl enable-linger "$USER"
+```
 
-# 2. Gerar um segredo e copiar o resultado para BRIDGE_TOKEN no .env
+### 1. Preparar arquivos de ambiente e diretórios
+
+Gere um segredo aleatório para `BRIDGE_TOKEN`:
+
+```bash
 openssl rand -hex 32
+```
 
-# 3. Editar .env: BRIDGE_TOKEN, chaves de API e seu TELEGRAM_ADMIN_CHAT_ID
-nano .env
+Crie `.env.bridge` e `.env.app` na raiz do repositório com permissão `0600` (ambos estão no `.gitignore`):
 
-# 4. Construir e iniciar os containers em background
+```bash
+# .env.bridge
+BRIDGE_TOKEN=<segredo_de_64_hex>
+MOBILE_NUMBER=5531999990000
+```
+
+```bash
+# .env.app
+BRIDGE_TOKEN=<mesmo_segredo_de_64_hex>
+MOBILE_NUMBER=5531999990000
+GEMINI_API_KEY=<chave_gemini>
+TELEGRAM_BOT_TOKEN=<token_botfather>
+TELEGRAM_ADMIN_CHAT_ID=<seu_chat_id>
+MANUTENCAO_INTERVALO_MS=3600000
+```
+
+`MOBILE_NUMBER` aparece nos dois arquivos porque o bridge usa o número no pareamento inicial e o `amelie-app` usa como padrão no comando `/parear`.
+
+Crie os diretórios de dados sob posse do seu usuário (exigido por `--userns=keep-id`):
+
+```bash
+mkdir -p db/app db/bridge
+chmod 600 .env.bridge .env.app
+```
+
+### 2. Construir as duas imagens
+
+```bash
+podman build --target bridge -t localhost/amelie-bridge:latest .
+podman build --target app    -t localhost/amelie-app:latest .
+```
+
+### 3. Instalar e iniciar as units `systemd --user`
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp deploy/podman/amelie-pod.service \
+   deploy/podman/amelie-bridge.service \
+   deploy/podman/amelie-app.service \
+   ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now amelie-pod.service amelie-app.service amelie-bridge.service
+```
+
+### 4. Operação diária no Podman
+
+```bash
+# Acompanhar logs dos dois containers sem linhas duplicadas
+journalctl --user -t amelie-bridge -t amelie-app -f
+
+# Acompanhar apenas um container
+podman logs -f --tail 50 amelie-bridge
+podman logs -f --tail 50 amelie-app
+
+# Atualizar apenas o app Gleam (sem desconectar o WhatsApp)
+podman build --target app -t localhost/amelie-app:latest .
+systemctl --user restart amelie-app.service
+
+# Atualizar apenas o bridge whatsmeow
+podman build --target bridge -t localhost/amelie-bridge:latest .
+systemctl --user restart amelie-bridge.service
+```
+
+### Múltiplas instâncias no mesmo host
+
+Você pode rodar mais de uma instância da Amélie no mesmo host reutilizando as mesmas imagens locais (`localhost/amelie-bridge:latest` e `localhost/amelie-app:latest`). Cada instância precisa de:
+
+1. um diretório próprio fora do Git (por exemplo, `~/amelie-2/`) contendo `.env.bridge`, `.env.app`, `db/app/` e `db/bridge/`;
+2. um `BRIDGE_TOKEN` próprio, o segundo `MOBILE_NUMBER` e o segundo `TELEGRAM_BOT_TOKEN`;
+3. um Pod próprio (por exemplo, `amelie2-pod`) publicando outra porta de loopback no host (`127.0.0.1:4002:4000`) e spool próprio (`%t/amelie2-media`, `0700`);
+4. units `amelie2-pod.service`, `amelie2-bridge.service` e `amelie2-app.service` em `~/.config/systemd/user/`.
+
+As portas internas `127.0.0.1:8080` e `127.0.0.1:4000` ficam isoladas dentro de cada Pod e não colidem.
+
+### Auto-deploy seletivo
+
+Para automatizar deploys quando `origin/master` avançar, inspecione `git diff --name-only "$local_sha" "$remote_sha"` antes de construir:
+
+- se houver mudança em `whatsmeow-bridge/`, `Dockerfile` ou `entrypoint-bridge.sh`, reconstrua `--target bridge` e reinicie `amelie-bridge.service`;
+- se houver mudança em `src/`, `config/`, `gleam.toml`, `manifest.toml`, `Dockerfile` ou `entrypoint-app.sh`, reconstrua `--target app` e reinicie `amelie-app.service`;
+- se o diff alterar apenas documentação, atualize o repositório sem reiniciar containers.
+
+## Deploy alternativo: Docker Compose
+
+O stage final padrão do `Dockerfile` (`all-in-one`) mantém compatibilidade com o container unificado:
+
+```bash
+cp .env.example .env
+openssl rand -hex 32
+# Edite .env com BRIDGE_TOKEN, GEMINI_API_KEY e TELEGRAM_ADMIN_CHAT_ID
 docker compose up -d --build
 ```
 
-### Conectar o WhatsApp
-
-O bridge whatsmeow exibe o QR Code ou utiliza Pairing Code diretamente nos logs:
+Comandos úteis no Compose:
 
 ```bash
 docker compose logs -f
-```
-
-- **Via QR Code:** Abra o WhatsApp → *Aparelhos Conectados* → *Conectar um aparelho* e escaneie o código gerado no terminal.
-- **Via Pairing Code:** Defina a variável `MOBILE_NUMBER` no seu `.env` com seu número completo (ex: `5531999990000`) e confirme o código de pareamento no celular. O código chega ao administrador pelo Telegram (`TELEGRAM_ADMIN_CHAT_ID`) e não aparece no log, porque quem lê os logs poderia vincular um aparelho à conta. Sem Telegram configurado, defina `PAIRING_CODE_IN_LOG=1` para exibi-lo no log durante o pareamento e remova a variável depois.
-
-### Grupos
-
-A Amélie atende só conversas privadas. Se alguém a adicionar a um grupo do
-WhatsApp, ela sai sozinha e não processa nada do que chega dali. Como camada
-extra, no celular do número do bot, ajuste *Configurações → Privacidade → Grupos*
-para *Meus contatos*: isso impede que estranhos a coloquem em grupos.
-
-### Comandos Úteis
-
-```bash
-docker compose logs -f          # Acompanhar logs em tempo real
-docker compose restart          # Reiniciar o serviço
-docker compose down             # Parar o serviço
-docker compose up -d --build    # Rebuild e reinicialização
-docker compose exec amelie sh   # Acessar shell interno para depuração
-```
-
-## Variáveis de Ambiente (`.env`)
-
-| Variável | Default | Descrição |
-|---|---|---|
-| `GEMINI_API_KEY` | — | Chave da Google Gemini API (**obrigatório**) |
-| `OPENROUTER_API_KEY` | — | Chave OpenRouter (opcional para modelos adicionais) |
-| `TELEGRAM_BOT_TOKEN` | — | Token da Telegram Bot API gerado via @BotFather (opcional) |
-| `TELEGRAM_SECRET_TOKEN` | — | Obrigatório para webhook; vazio rejeita todas as requisições ao endpoint. Polling continua disponível |
-| `TELEGRAM_ADMIN_CHAT_ID` | — | Chat ID do administrador no Telegram para alertas e comandos restritos (opcional) |
-| `BRIDGE_TOKEN` | — | Obrigatório: segredo aleatório de pelo menos 32 caracteres, igual no bridge e no Gleam |
-| `BRIDGE_HOST` | `127.0.0.1` | Interface de escuta do bridge; mantenha privada |
-| `MEDIA_TEMP_DIR` | `/tmp/amelie-media` | Diretório compartilhado entre bridge e Gleam, com permissão 0700 |
-| `MOBILE_NUMBER` | — | Número de telefone para Pairing Code (ex: `5531999990000`) |
-| `PAIRING_CODE_IN_LOG` | — | `1` exibe o código de pareamento no log. Use só durante o pareamento sem Telegram |
-| `DB_PATH` | `/data/amelie.sqlite` | Caminho do SQLite da aplicação Gleam |
-| `BRIDGE_DB_PATH` | `/data/bridge/whatsapp.db` | Caminho do SQLite de sessão do WhatsApp |
-| `PORT` | `4000` | Porta HTTP da aplicação Gleam (acessível no host em `127.0.0.1:4001`) |
-| `BRIDGE_PORT` | `8080` | Porta interna do bridge whatsmeow (não exposta publicamente) |
-| `OFFLINE_RETRY_INTERVAL_MS`| `30000` | Intervalo em milissegundos para reprocessamento de mensagens offline |
-
-> [!NOTE]
-> `WHATSMEOW_URL` e `GLEAM_URL` são injetados automaticamente pelo script [`entrypoint.sh`](entrypoint.sh) e não precisam ser declarados no `.env`.
-
-## Administração e Pareamento Remoto
-
-Quando o bot do Telegram estiver configurado com `TELEGRAM_ADMIN_CHAT_ID`, você pode gerenciar o estado da aplicação e do WhatsApp diretamente pelo Telegram, sem precisar abrir o terminal ou reiniciar os containers:
-
-- **`/status`:** Exibe um relatório em tempo real contendo:
-  - Estado da conexão do WhatsApp (conectado, desconectado, autenticado).
-  - Estado do canal Telegram (habilitado, pronto).
-  - Métricas do BEAM Erlang (memória total consumida e contagem de processos ativos).
-  - Total de mensagens recebidas, processadas e eventuais erros.
-- **`/reset_whatsapp`:** Desconecta e limpa a sessão local do WhatsApp com segurança (recriando o dispositivo no banco e reiniciando a rotina) e envia imediatamente um novo código de pareamento no seu chat do Telegram.
-- **`/parear <numero>`:** Solicita um novo Pairing Code sob demanda para o número especificado (formato com DDD e nono dígito: ex. `5531999990000`).
-
-## Dados, Volumes e Backup
-
-Todos os dados persistentes ficam montados no volume `./db/` (mapeado para `/data` dentro do container):
-
-```text
-db/
-├── amelie.sqlite          # Banco da aplicação: configs de chat, histórico, prompts, transações
-└── bridge/
-    └── whatsapp.db        # Banco da sessão do whatsmeow (chave criptográfica do aparelho)
-```
-
-### Backup do Banco de Dados
-
-```bash
-docker compose exec amelie sh -c \
-  "cp /data/amelie.sqlite /data/amelie_backup_\$(date +%Y%m%d).sqlite"
-```
-
-Para incluir a sessão do WhatsApp, faça backup de toda a pasta `db/`:
-
-```bash
-tar -czvf backup_amelie_$(date +%Y%m%d).tar.gz db/
-```
-
-### Restauração
-
-```bash
+docker compose restart
 docker compose down
-tar -xzvf backup_amelie_YYYYMMDD.tar.gz
-docker compose up -d
+docker compose up -d --build
 ```
 
-## Resolução de Problemas (Troubleshooting)
-
-1. **Sessão desconectada ou erro 401 (`whatsapp_logged_out`):**
-   O WhatsApp revogou o token do aparelho. Você pode enviar `/reset_whatsapp` diretamente pelo Telegram ou parar o container, remover `db/bridge/whatsapp.db` e subir o container novamente para parear.
-2. **Erro de DNS em downloads de mídia (`a.whatsapp.net`):**
-   O `docker-compose.yml` já inclui `extra_hosts: ["a.whatsapp.net:57.144.249.32"]` para contornar falhas de resolução dos domínios MMS do WhatsApp em certas redes e provedores.
-3. **Verificação de Saúde (Healthcheck Consolidado):**
-   - Acesse o endpoint unificado: `curl http://localhost:4001/health`
-   - O retorno consolida o estado do SQLite, WhatsApp Bridge (`connected`, `logged_in`), Telegram e métricas BEAM:
-     ```json
-     {
-       "status": "ok",
-       "sqlite": "ok",
-       "whatsapp_bridge": {
-         "connected": true,
-         "logged_in": true,
-         "jid": "553199990000:96@s.whatsapp.net"
-       },
-       "telegram": { "status": "enabled" },
-       "beam": { "memory_total_mb": 40.2, "process_count": 116 }
-     }
-     ```
-4. **Links de vídeos:**
-   Downloads com extratores externos estão desativados por segurança. Envie o arquivo diretamente pelo WhatsApp ou Telegram.
-
-## Atualização de segurança
-
-Antes de subir esta versão, configure `BRIDGE_TOKEN` em ambos os processos. O
-entrypoint e os binários recusam inicialização sem um segredo de pelo menos 32
-caracteres. Gere-o aleatoriamente; não use uma frase nem reutilize uma chave de IA.
-Não envie o segredo para páginas externas.
-
-O Compose publica a porta apenas em `127.0.0.1`. Para Telegram por webhook, use um
-proxy HTTPS que exponha **somente** `/webhook/telegram` e configure o mesmo
-`TELEGRAM_SECRET_TOKEN` no registro do webhook junto ao Telegram. Os endpoints
-`/webhook` e `/webhook/bridge-event` são privados e exigem
-`X-Amelie-Bridge-Token`. Sem segredo Telegram, o endpoint fica fechado e o polling
-continua funcionando. `TELEGRAM_ADMIN_CHAT_ID` vazio desabilita comandos remotos;
-quando configurado, eles exigem mensagem privada do próprio administrador.
-
-`GET /health` sem autenticação devolve só o status agregado (`ok`, `degraded` ou
-`error`). O detalhe (estado do WhatsApp, métricas da BEAM, erro do SQLite) exige o
-cabeçalho `X-Amelie-Bridge-Token` com o mesmo `BRIDGE_TOKEN`:
-
-```bash
-curl -s -H "X-Amelie-Bridge-Token: $BRIDGE_TOKEN" http://127.0.0.1:4001/health
-```
-
-O spool de mídia do bridge mudou para `MEDIA_TEMP_DIR`, um diretório 0700. Apenas
-arquivos regulares diretamente nele, com nomes gerados pelo bridge, sem links e
-com até 50 MiB são aceitos. Mídias antigas pendentes em `/tmp/amelie_midia_*` serão
-rejeitadas após a atualização e deverão ser reenviadas. Não habilite compatibilidade
-com caminhos antigos vindos de payloads.
-
-A leitura de páginas usa o endpoint autenticado `/fetch` do bridge, inclusive para
-mensagens Telegram. O cliente só permite HTTP/HTTPS nas portas padrão, valida os
-IPs no momento de conectar e em cada redirecionamento, mantém a verificação TLS e
-limita a resposta a 1 MiB e a operação a 15 segundos. O bridge precisa estar
-rodando para esse recurso.
-
-O download de links por `yt-dlp` foi desativado: seus extratores podem abrir
-conexões adicionais que escapam da validação da URL inicial. Vídeos enviados como
-arquivo continuam disponíveis. Reativar downloads exige um serviço isolado com
-controle de tráfego de saída; não basta uma lista de hosts na URL recebida.
-
-### Container sem root
-
-O container sobe como root apenas para preparar o volume e então passa a rodar
-como o usuário sem privilégios `amelie`, via `su-exec`. Na primeira subida depois
-da atualização, o entrypoint ajusta o dono de `./db` (montado em `/data`) para
-`amelie`; o log mostra `Ajustando dono de /data` uma única vez. No host, o
-diretório `./db` passa a pertencer ao UID desse usuário; os backups com `cp -a`
-preservam isso.
-
-O Compose também deixa o sistema de arquivos do container só leitura, com escrita
-apenas em `/data` (volume) e `/tmp` (memória, até 1 GiB), descarta todas as
-capabilities exceto `CHOWN`, `SETUID` e `SETGID` (usadas só pelo entrypoint) e
-ativa `no-new-privileges`. Para conferir depois de subir:
+Para conferir o endurecimento do container unificado, execute:
 
 ```bash
 sh test/container_hardening_test.sh
 ```
 
-Se algum recurso falhar por escrita negada, o log aponta o caminho. Nesse caso,
-comente temporariamente `read_only: true` no Compose e abra um ajuste para levar
-aquele caminho para `/tmp` ou `/data`, em vez de remover o endurecimento.
+## Conectar o WhatsApp
+
+- **Pairing Code.** Defina `MOBILE_NUMBER` com DDI, DDD e nono dígito (exemplo: `5531999990000`). O código de 8 caracteres chega pelo Telegram para `TELEGRAM_ADMIN_CHAT_ID` e não aparece nos logs. Sem Telegram, defina temporariamente `PAIRING_CODE_IN_LOG=1` durante o pareamento e remova a variável depois.
+- **QR Code.** Deixe `MOBILE_NUMBER` vazio e escaneie o QR exibido nos logs do bridge em **WhatsApp > Aparelhos conectados > Conectar um aparelho**.
+
+Para evitar adições indesejadas em grupos, configure no celular do bot **Configurações > Privacidade > Grupos > Meus contatos**. Mesmo que seja adicionada a um grupo, a Amélie sai automaticamente sem processar mensagens.
+
+## Variáveis de ambiente
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `GEMINI_API_KEY` | Obrigatória | Chave da Google Gemini API |
+| `OPENROUTER_API_KEY` | Vazia | Chave OpenRouter para modelos alternativos |
+| `TELEGRAM_BOT_TOKEN` | Vazia | Token do bot criado com `@BotFather` |
+| `TELEGRAM_SECRET_TOKEN` | Vazia | Segredo para webhook Telegram; vazio fecha o endpoint HTTP e mantém o polling ativo |
+| `TELEGRAM_ADMIN_CHAT_ID` | Vazia | ID do administrador no Telegram para comandos remotos e alertas |
+| `BRIDGE_TOKEN` | Obrigatória | Segredo aleatório com pelo menos 32 caracteres, idêntico no bridge e no app |
+| `MOBILE_NUMBER` | Vazia | Número completo para Pairing Code (vazio ativa QR Code) |
+| `PAIRING_CODE_IN_LOG` | Vazia | `1` imprime o código de pareamento no log (use só sem Telegram) |
+| `DB_PATH` | `/data/amelie.sqlite` | Caminho do SQLite da aplicação Gleam |
+| `BRIDGE_DB_PATH` | `/data/bridge/whatsapp.db` | Caminho do SQLite da sessão WhatsApp |
+| `PORT` | `4000` | Porta HTTP interna do app Gleam (mapeada em `127.0.0.1:4001` no host) |
+| `BRIDGE_PORT` | `8080` | Porta HTTP interna do bridge whatsmeow |
+| `BRIDGE_HOST` | `127.0.0.1` | Interface de escuta do bridge (mantenha em loopback) |
+| `MEDIA_TEMP_DIR` | `/tmp/amelie-media` | Diretório `0700` compartilhado entre bridge e app (no Podman: `/run/amelie-media`) |
+| `MANUTENCAO_INTERVALO_MS` | `3600000` | Intervalo de limpeza periódica em milissegundos |
+| `OFFLINE_RETRY_INTERVAL_MS` | `30000` | Intervalo de reenvio da fila offline em milissegundos |
+| `OUTBOUND_MIN_INTERVAL_MS` | `2000` | Intervalo mínimo entre envios de saída no bridge |
+| `OUTBOUND_MAX_JITTER_MS` | `1500` | Jitter aleatório máximo no envio de saída do bridge |
+| `OUTBOUND_COMPOSING_MS` | `1500` | Pausa base de estado "digitando" antes de enviar |
+
+`WHATSMEOW_URL` e `GLEAM_URL` são configurados automaticamente pelos entrypoints e pelas units do Podman.
+
+## Healthcheck e administração remota
+
+`GET /health` sem cabeçalho de autenticação retorna apenas o status agregado (`ok`, `degraded` ou `error`). Para obter o diagnóstico completo (SQLite, sessão WhatsApp, Telegram e métricas BEAM), envie `X-Amelie-Bridge-Token`:
+
+```bash
+curl -s -H "X-Amelie-Bridge-Token: $BRIDGE_TOKEN" http://127.0.0.1:4001/health
+```
+
+No Telegram, o administrador configurado em `TELEGRAM_ADMIN_CHAT_ID` dispõe de `/status`, `/reset_whatsapp`, `/parear <numero>`, `/unban <chat_id>` e `/spammers` em conversa privada.
+
+## Backup e restauração
+
+SQLite opera em modo WAL (`-wal` e `-shm` ficam ao lado do `.sqlite`). Para garantir um backup consistente, pare os containers antes de copiar os arquivos:
+
+```bash
+systemctl --user stop amelie-app.service amelie-bridge.service
+cp -a db/ ~/amelie-db-backup-$(date +%Y%m%d)
+chmod 700 ~/amelie-db-backup-$(date +%Y%m%d)
+systemctl --user start amelie-app.service amelie-bridge.service
+```
+
+Para restaurar, pare os serviços, substitua `db/` mantendo a posse do seu usuário (`micelio:micelio`) e suba novamente os serviços.
+
+## Resolução de problemas
+
+1. **Sessão desconectada ou erro 401 (`whatsapp_logged_out`).** Envie `/reset_whatsapp` no Telegram ou pare `amelie-bridge.service`, remova `db/bridge/whatsapp.db*` e inicie o serviço novamente para parear.
+2. **Falha de DNS em downloads de mídia (`a.whatsapp.net`).** Tanto `amelie-pod.service` quanto `docker-compose.yml` mapeiam `a.whatsapp.net:57.144.249.32` para contornar falhas de resolução MMS em determinados provedores.
+3. **Permissão negada em `/data` ao migrar do Docker para Podman.** O container unificado do Docker cria arquivos sob o UID interno do usuário `amelie`. Pare o container Docker e transfira a posse para o seu UID (`1000:1000`) com um container descartável antes de subir o Podman:
+   ```bash
+   docker run --rm -v "$PWD/db:/data" alpine chown -R "$(id -u):$(id -g)" /data
+   ```
+4. **Links de vídeos externos.** Downloads por `yt-dlp` estão desativados por segurança. Oriente o usuário a enviar o arquivo de vídeo diretamente.
