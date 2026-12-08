@@ -145,6 +145,7 @@ pub fn resumir_historico(
 
   use resumo <- result.try(despachante_ia.gerar_texto(
     portas.despachante_ia,
+    option.None,
     prompt_resumo <> montador.formatar_conversa(hist),
     [],
     cfg.provedor,

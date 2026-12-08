@@ -10,6 +10,7 @@ import gleam/bytes_tree
 import gleam/erlang/process.{type Subject}
 import gleam/http/response
 import gleam/int
+import gleam/option.{None}
 import gleam/otp/actor
 import gleeunit/should
 import helpers/portas_fake
@@ -244,24 +245,27 @@ pub fn gemini_http_400_e_503_integracao_ia_resiliente_e_disjuntor_test() {
     )
 
   // 400 não retenta e não conta falha no disjuntor.
-  let assert Error(e_400) = ia.gerar_texto("p1", [], "gemini-3.5-flash-lite")
+  let assert Error(e_400) =
+    ia.gerar_texto(None, "p1", [], "gemini-3.5-flash-lite")
   e_400 |> should.equal(erro.ia_status("Gemini", 400))
   contar_chamadas(chamadas, 0) |> should.equal(1)
   disjuntor.obter_estado(cb) |> should.equal(disjuntor.Fechado(0))
 
   // 1ª chamada 503: retenta 3 vezes e soma 1 falha ao disjuntor.
-  let assert Error(e_503) = ia.gerar_texto("p2", [], "gemini-3.5-flash-lite")
+  let assert Error(e_503) =
+    ia.gerar_texto(None, "p2", [], "gemini-3.5-flash-lite")
   e_503 |> should.equal(erro.ia_status("Gemini", 503))
   contar_chamadas(chamadas, 0) |> should.equal(3)
   disjuntor.obter_estado(cb) |> should.equal(disjuntor.Fechado(1))
 
   // 2ª chamada 503: retenta 3 vezes e abre o circuito.
-  ia.gerar_texto("p3", [], "gemini-3.5-flash-lite") |> should.be_error
+  ia.gerar_texto(None, "p3", [], "gemini-3.5-flash-lite") |> should.be_error
   contar_chamadas(chamadas, 0) |> should.equal(3)
   disjuntor.pode_executar(cb) |> should.be_false
 
   // Circuito aberto bloqueia sem encostar no HTTP.
-  let assert Error(e_aberto) = ia.gerar_texto("p4", [], "gemini-3.5-flash-lite")
+  let assert Error(e_aberto) =
+    ia.gerar_texto(None, "p4", [], "gemini-3.5-flash-lite")
   e_aberto
   |> should.equal(erro.ia_servico("serviço de IA temporariamente indisponível"))
   contar_chamadas(chamadas, 0) |> should.equal(0)
@@ -287,7 +291,7 @@ pub fn openrouter_http_429_retenta_e_recupera_com_ia_resiliente_test() {
       5,
     )
 
-  ia.gerar_texto("p1", [], "openai/gpt-4o")
+  ia.gerar_texto(None, "p1", [], "openai/gpt-4o")
   |> should.equal(Ok("resposta or ok"))
   contar_chamadas(chamadas, 0) |> should.equal(2)
   disjuntor.obter_estado(cb) |> should.equal(disjuntor.Fechado(0))

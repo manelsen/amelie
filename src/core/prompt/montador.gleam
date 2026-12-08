@@ -29,7 +29,7 @@ pub const limiar_turnos_bloco = 10
 pub const limiar_chars_bloco = 12_000
 
 /// Quantidade máxima de blocos imutáveis recentes fixados no prefixo estável.
-pub const max_blocos_recentes_prefixo = 4
+pub const max_blocos_recentes_prefixo = 10
 
 /// Quantidade máxima de blocos antigos recuperados via FTS5 anexados na cauda.
 pub const max_blocos_fts_cauda = 2
@@ -40,6 +40,32 @@ pub fn truncar(texto: String, limite: Int) -> String {
     True -> string.slice(texto, 0, int.max(0, limite))
     False -> texto
   }
+}
+
+/// Cabeçalho de sistema (persona, escopo, conduta e acessibilidade) enviado
+/// em `system_instruction` separado da mensagem do usuário.
+pub fn instrucao_sistema(config: Config) -> String {
+  montar_cabecalho(config)
+}
+
+/// Apenas a mensagem do usuário truncada (sem o cabeçalho de sistema).
+pub fn montar_usuario(texto: String) -> String {
+  "Usuário: " <> truncar(texto, max_chars_texto_usuario)
+}
+
+/// Mensagem do usuário com conteúdo lido de URL (sem o cabeçalho de sistema).
+pub fn montar_usuario_com_url(
+  texto: String,
+  url: String,
+  conteudo_url: String,
+) -> String {
+  montar_usuario(texto)
+  <> "\n\n--- [Conteúdo lido da URL: "
+  <> url
+  <> "] ---\n"
+  <> conteudo_url
+  <> "\n--- [Fim do conteúdo] ---\n"
+  <> "Use este conteúdo se o usuário pedir resumo ou informações sobre o link."
 }
 
 /// Prompt da mensagem atual. Não traz o histórico: ele segue à parte, como

@@ -1,4 +1,5 @@
 import dominio/mensagem.{TurnoAssistente, TurnoUsuario}
+import gleam/option.{None}
 import gleeunit/should
 import helpers/portas_fake
 import portas/ia_porta
@@ -31,7 +32,7 @@ pub fn resposta_de_outra_conversa_nao_e_reutilizada_test() {
   let porta =
     ia_porta.IAPorta(
       ..portas_fake.ia_ok("unused"),
-      gerar_texto: fn(_, historico, _) {
+      gerar_texto: fn(_, _, historico, _) {
         case historico {
           [TurnoUsuario(privado), ..] -> Ok(privado)
           _ -> Ok("empty")
@@ -39,8 +40,18 @@ pub fn resposta_de_outra_conversa_nao_e_reutilizada_test() {
       },
     )
   let resiliente = ia_resiliente.envolver(porta, circuito, cache)
-  resiliente.gerar_texto("mesmo prompt", [TurnoUsuario("privado A")], "modelo")
+  resiliente.gerar_texto(
+    None,
+    "mesmo prompt",
+    [TurnoUsuario("privado A")],
+    "modelo",
+  )
   |> should.equal(Ok("privado A"))
-  resiliente.gerar_texto("mesmo prompt", [TurnoUsuario("privado B")], "modelo")
+  resiliente.gerar_texto(
+    None,
+    "mesmo prompt",
+    [TurnoUsuario("privado B")],
+    "modelo",
+  )
   |> should.equal(Ok("privado B"))
 }

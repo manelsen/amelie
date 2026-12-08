@@ -30,8 +30,15 @@ pub fn criar_com_prefixo(
   prefixo_permitido: String,
 ) -> IAPorta {
   IAPorta(
-    gerar_texto: fn(prompt, historico, modelo) {
-      gerar_texto(api_key, prefixo_permitido, prompt, historico, modelo)
+    gerar_texto: fn(instrucao, prompt, historico, modelo) {
+      gerar_texto(
+        api_key,
+        prefixo_permitido,
+        instrucao,
+        prompt,
+        historico,
+        modelo,
+      )
     },
     gerar_resumo: fn(prompt, modelo) {
       gerar_resumo(api_key, prefixo_permitido, prompt, modelo)
@@ -67,11 +74,13 @@ pub fn criar_com_prefixo(
 fn gerar_texto(
   api_key: String,
   prefixo_permitido: String,
+  instrucao_sistema: Option(String),
   prompt: String,
   historico: List(Turno),
   modelo: String,
 ) -> Result(String, Erro) {
-  let body = corpo_texto_para_modelo(historico, prompt, modelo)
+  let body =
+    corpo_texto_com_sistema(historico, instrucao_sistema, prompt, modelo)
   use resp_body <- result.try(post_gemini(
     api_key,
     prefixo_permitido,
@@ -87,22 +96,50 @@ pub fn corpo_texto(historico: List(Turno), prompt: String) -> CorpoGemini {
 }
 
 /// Corpo da conversa de texto calibrado pelo modelo (`gemini-3*`/`gemini-4-*`
-/// usam `thinkingLevel: "low"`; `gemini-2.5-flash*` usa `thinkingBudget: 512`).
+/// usam `thinkingLevel: "low"`; `gemini-2.5-flash*` usa `thinkingBudget: 512`),
+/// sem `system_instruction`.
 pub fn corpo_texto_para_modelo(
   historico: List(Turno),
   prompt: String,
   modelo: String,
 ) -> CorpoGemini {
-  montar_corpo(
-    [
-      #(
-        "contents",
-        json.preprocessed_array(historico_para_contents(historico, prompt)),
-      ),
-    ],
-    4096,
-    pensamento_para_texto(modelo),
+  corpo_texto_com_sistema(historico, None, prompt, modelo)
+}
+
+/// Corpo da conversa de texto com `system_instruction` explícito (sem split
+/// heurístico sobre texto do usuário).
+pub fn corpo_texto_com_sistema(
+  historico: List(Turno),
+  instrucao_sistema: Option(String),
+  prompt: String,
+  modelo: String,
+) -> CorpoGemini {
+  let campo_contents = #(
+    "contents",
+    json.preprocessed_array(historico_para_contents(historico, prompt)),
   )
+  let campos = case instrucao_sistema {
+    Some(sys) ->
+      case string.trim(sys) {
+        "" -> [campo_contents]
+        _ -> [
+          #(
+            "system_instruction",
+            json.object([
+              #(
+                "parts",
+                json.preprocessed_array([
+                  json.object([#("text", json.string(sys))]),
+                ]),
+              ),
+            ]),
+          ),
+          campo_contents,
+        ]
+      }
+    None -> [campo_contents]
+  }
+  montar_corpo(campos, 4096, pensamento_para_texto(modelo))
 }
 
 /// Indica se o modelo suporta o tier Flex (`serviceTier: "flex"`).
@@ -830,7 +867,17 @@ fn post_gemini(
   )
 
   case resp.status {
-    200 -> Ok(resp.body)
+    200 -> {
+      case gemini_diagnostico.resumir_uso(resp.body) {
+        Some(resumo) ->
+          logging.log(
+            logging.Info,
+            "[Gemini] Uso (" <> modelo <> "): " <> resumo,
+          )
+        None -> Nil
+      }
+      Ok(resp.body)
+    }
     status -> {
       logging.log(
         logging.Warning,
