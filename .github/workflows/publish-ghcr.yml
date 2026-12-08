@@ -1,0 +1,68 @@
+name: Publicar imagens no GHCR
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - Dockerfile
+      - entrypoint*.sh
+      - whatsmeow-bridge/**
+      - src/**
+      - config/**
+      - gleam.toml
+      - manifest.toml
+      - .github/workflows/publish-ghcr.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ghcr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Build e push (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: bridge
+            image: amelie-bridge
+          - target: app
+            image: amelie-app
+          - target: all-in-one
+            image: amelie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Login no GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+      - name: Build e push
+        env:
+          TARGET: ${{ matrix.target }}
+          IMAGE_NAME: ${{ matrix.image }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_FULL: ${{ github.repository }}
+        run: |
+          owner_lower=$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          short_sha=$(git rev-parse --short HEAD)
+          image="ghcr.io/${owner_lower}/${IMAGE_NAME}"
+
+          DOCKER_BUILDKIT=1 docker build \
+            --target "$TARGET" \
+            --label "org.opencontainers.image.source=https://github.com/${REPO_FULL}" \
+            -t "${image}:latest" \
+            -t "${image}:sha-${short_sha}" \
+            .
+
+          docker push "${image}:latest"
+          docker push "${image}:sha-${short_sha}"
