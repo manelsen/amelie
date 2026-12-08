@@ -100,3 +100,39 @@ fn corpo_nao_estruturado(json_str: String) -> String {
   <> int.to_string(string.byte_size(json_str))
   <> " bytes"
 }
+
+/// Extrai métricas numéricas de `usageMetadata` para log de observabilidade
+/// (sem conteúdo nem PII). Retorna `None` se `usageMetadata` não estiver
+/// presente na resposta.
+pub fn resumir_uso(json_str: String) -> Option(String) {
+  let uso_decoder = {
+    use prompt <- decode.optional_field("promptTokenCount", 0, decode.int)
+    use cached <- decode.optional_field(
+      "cachedContentTokenCount",
+      0,
+      decode.int,
+    )
+    use out <- decode.optional_field("candidatesTokenCount", 0, decode.int)
+    use thoughts <- decode.optional_field("thoughtsTokenCount", 0, decode.int)
+    use tier <- decode.optional_field("serviceTier", "", decode.string)
+    decode.success(#(prompt, cached, out, thoughts, string.trim(tier)))
+  }
+  case json.parse(json_str, decode.at(["usageMetadata"], uso_decoder)) {
+    Ok(#(prompt, cached, out, thoughts, tier)) -> {
+      let base =
+        "prompt="
+        <> int.to_string(prompt)
+        <> " cached="
+        <> int.to_string(cached)
+        <> " out="
+        <> int.to_string(out)
+        <> " thoughts="
+        <> int.to_string(thoughts)
+      Some(case tier {
+        "" -> base
+        t -> base <> " tier=" <> t
+      })
+    }
+    Error(_) -> None
+  }
+}

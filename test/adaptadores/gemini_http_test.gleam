@@ -1,3 +1,4 @@
+import adaptadores/gemini_diagnostico
 import adaptadores/gemini_http
 import dominio/erro
 import dominio/mensagem
@@ -5,6 +6,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import gleeunit/should
 import shell/ia_resiliente
@@ -315,4 +317,60 @@ pub fn gemini_4_hydrogen_usa_thinking_level_low_test() {
     )
     |> gemini_http.corpo_para_texto
   string.contains(midia_15_json, "thinkingConfig") |> should.be_false
+}
+
+pub fn corpo_texto_move_cabecalho_para_system_instruction_test() {
+  let corpo_json =
+    gemini_http.corpo_texto_para_modelo(
+      [mensagem.TurnoUsuario("oi anterior")],
+      "Você é Amélie.\n\nUsuário: tudo bem?",
+      "gemini-4-hydrogen",
+    )
+    |> gemini_http.corpo_para_texto
+
+  json.parse(
+    corpo_json,
+    decode.at(
+      ["system_instruction", "parts"],
+      decode.list(decode.at(["text"], decode.string)),
+    ),
+  )
+  |> should.equal(Ok(["Você é Amélie."]))
+
+  let assert Ok(partes_contents) =
+    json.parse(
+      corpo_json,
+      decode.at(
+        ["contents"],
+        decode.list(decode.at(
+          ["parts"],
+          decode.list(decode.at(["text"], decode.string)),
+        )),
+      ),
+    )
+  partes_contents |> should.equal([["oi anterior"], ["Usuário: tudo bem?"]])
+}
+
+pub fn corpo_texto_sem_cabecalho_omite_system_instruction_test() {
+  let corpo_json =
+    gemini_http.corpo_texto_para_modelo([], "olá", "gemini-4-hydrogen")
+    |> gemini_http.corpo_para_texto
+
+  string.contains(corpo_json, "system_instruction") |> should.be_false
+  string.contains(corpo_json, "olá") |> should.be_true
+}
+
+pub fn resumir_uso_decodifica_usage_metadata_completo_e_parcial_test() {
+  let completo =
+    "{\"usageMetadata\":{\"promptTokenCount\":3295,\"cachedContentTokenCount\":1104,\"candidatesTokenCount\":45,\"thoughtsTokenCount\":290,\"serviceTier\":\"flex\"}}"
+  gemini_diagnostico.resumir_uso(completo)
+  |> should.equal(Some("prompt=3295 cached=1104 out=45 thoughts=290 tier=flex"))
+
+  let parcial =
+    "{\"usageMetadata\":{\"promptTokenCount\":691,\"candidatesTokenCount\":32}}"
+  gemini_diagnostico.resumir_uso(parcial)
+  |> should.equal(Some("prompt=691 cached=0 out=32 thoughts=0"))
+
+  gemini_diagnostico.resumir_uso("{\"candidates\":[]}")
+  |> should.equal(None)
 }

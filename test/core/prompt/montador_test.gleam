@@ -407,20 +407,33 @@ pub fn historico_com_blocos_mantem_prefixo_estavel_e_fts_na_cauda_test() {
       criado_em: 1000 + i,
     )
   }
-  let recentes = [bloco(1), bloco(2), bloco(3), bloco(4), bloco(5)]
+  let recentes = [
+    bloco(1),
+    bloco(2),
+    bloco(3),
+    bloco(4),
+    bloco(5),
+    bloco(6),
+    bloco(7),
+    bloco(8),
+    bloco(9),
+    bloco(10),
+    bloco(11),
+  ]
   let abertos = [mensagem.TurnoUsuario("pergunta aberta")]
-  // Bloco 5 já está no prefixo (deve ser deduplicado); bloco 1 é antigo e vai na cauda.
-  let fts = [bloco(5), bloco(1)]
+  // Bloco 11 já está no prefixo (deve ser deduplicado); bloco 1 é antigo e vai na cauda.
+  let fts = [bloco(11), bloco(1)]
 
   let resultado = montador.historico_com_blocos(recentes, abertos, fts, 50)
 
-  // Prefixo começa pelo bloco 2 (últimos 4: 2, 3, 4, 5).
+  montador.max_blocos_recentes_prefixo |> should.equal(10)
+  // Prefixo começa pelo bloco 2 (últimos 10: 2..11).
   case resultado {
     [mensagem.TurnoUsuario(primeiro), ..] ->
       string.contains(primeiro, "[Memória · Bloco 2]") |> should.be_true
     _ -> should.fail()
   }
-  // Cauda termina com o bloco 1 recuperado via FTS5 (sem duplicar bloco 5).
+  // Cauda termina com o bloco 1 recuperado via FTS5 (sem duplicar bloco 11).
   let textos =
     list.map(resultado, fn(t) {
       case t {
@@ -432,7 +445,7 @@ pub fn historico_com_blocos_mantem_prefixo_estavel_e_fts_na_cauda_test() {
   })
   |> should.be_true
   list.any(textos, fn(s) {
-    string.contains(s, "[Memória recuperada · Bloco 5]")
+    string.contains(s, "[Memória recuperada · Bloco 11]")
   })
   |> should.be_false
 }

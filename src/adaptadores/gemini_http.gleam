@@ -88,21 +88,45 @@ pub fn corpo_texto(historico: List(Turno), prompt: String) -> CorpoGemini {
 
 /// Corpo da conversa de texto calibrado pelo modelo (`gemini-3*`/`gemini-4-*`
 /// usam `thinkingLevel: "low"`; `gemini-2.5-flash*` usa `thinkingBudget: 512`).
+/// Quando `prompt` traz cabeçalho de sistema seguido de `"\n\nUsuário: "`,
+/// envia o cabeçalho em `system_instruction` (prefixo estável e prioridade alta).
 pub fn corpo_texto_para_modelo(
   historico: List(Turno),
   prompt: String,
   modelo: String,
 ) -> CorpoGemini {
-  montar_corpo(
-    [
-      #(
-        "contents",
-        json.preprocessed_array(historico_para_contents(historico, prompt)),
-      ),
-    ],
-    4096,
-    pensamento_para_texto(modelo),
+  let #(instrucao, mensagem_atual) = separar_instrucao_sistema(prompt)
+  let campo_contents = #(
+    "contents",
+    json.preprocessed_array(historico_para_contents(historico, mensagem_atual)),
   )
+  let campos = case instrucao {
+    Some(sys) -> [
+      #(
+        "system_instruction",
+        json.object([
+          #(
+            "parts",
+            json.preprocessed_array([json.object([#("text", json.string(sys))])]),
+          ),
+        ]),
+      ),
+      campo_contents,
+    ]
+    None -> [campo_contents]
+  }
+  montar_corpo(campos, 4096, pensamento_para_texto(modelo))
+}
+
+fn separar_instrucao_sistema(prompt: String) -> #(Option(String), String) {
+  case string.split_once(prompt, "\n\nUsuário: ") {
+    Ok(#(cabecalho, resto)) ->
+      case string.trim(cabecalho) {
+        "" -> #(None, prompt)
+        _ -> #(Some(cabecalho), "Usuário: " <> resto)
+      }
+    Error(Nil) -> #(None, prompt)
+  }
 }
 
 fn gerar_resumo(
@@ -752,7 +776,17 @@ fn post_gemini(
   )
 
   case resp.status {
-    200 -> Ok(resp.body)
+    200 -> {
+      case gemini_diagnostico.resumir_uso(resp.body) {
+        Some(resumo) ->
+          logging.log(
+            logging.Info,
+            "[Gemini] Uso (" <> modelo <> "): " <> resumo,
+          )
+        None -> Nil
+      }
+      Ok(resp.body)
+    }
     status -> {
       logging.log(
         logging.Warning,

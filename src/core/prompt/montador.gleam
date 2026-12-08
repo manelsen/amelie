@@ -29,7 +29,7 @@ pub const limiar_turnos_bloco = 10
 pub const limiar_chars_bloco = 12_000
 
 /// Quantidade máxima de blocos imutáveis recentes fixados no prefixo estável.
-pub const max_blocos_recentes_prefixo = 4
+pub const max_blocos_recentes_prefixo = 10
 
 /// Quantidade máxima de blocos antigos recuperados via FTS5 anexados na cauda.
 pub const max_blocos_fts_cauda = 2
