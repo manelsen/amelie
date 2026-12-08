@@ -377,6 +377,7 @@ pub fn executar_resumo_com_fallback_nao_cai_em_erro_definitivo_test() {
     erro.conteudo_recusado("finishReason=SAFETY"),
     erro.ia_status("Gemini", 400),
     erro.ia_status("Gemini", 401),
+    erro.ia_status("Gemini", 403),
   ]
   list.each(erros, fn(e) {
     gemini_http.executar_resumo_com_fallback(fn() { Error(e) }, fn() {
@@ -386,4 +387,10 @@ pub fn executar_resumo_com_fallback_nao_cai_em_erro_definitivo_test() {
     |> should.equal(Error(e))
   })
   process.receive(chamou_standard, 0) |> should.be_error
+}
+
+pub fn modelo_suporta_flex_apenas_gemini_4_test() {
+  gemini_http.modelo_suporta_flex("gemini-4-hydrogen") |> should.be_true
+  gemini_http.modelo_suporta_flex("gemini-3.5-flash-lite") |> should.be_false
+  gemini_http.modelo_suporta_flex("gemini-2.5-flash") |> should.be_false
 }

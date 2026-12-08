@@ -105,34 +105,46 @@ pub fn corpo_texto_para_modelo(
   )
 }
 
+/// Indica se o modelo suporta o tier Flex (`serviceTier: "flex"`).
+/// Restrito à família `gemini-4-*` para evitar HTTP 400 em modelos que não
+/// aceitam o campo.
+pub fn modelo_suporta_flex(modelo: String) -> Bool {
+  string.starts_with(modelo, "gemini-4-")
+}
+
 fn gerar_resumo(
   api_key: String,
   prefixo_permitido: String,
   prompt: String,
   modelo: String,
 ) -> Result(String, Erro) {
-  executar_resumo_com_fallback(
-    fn() {
-      let body = corpo_resumo_flex_para_modelo(prompt, modelo)
-      use resp_body <- result.try(post_gemini(
-        api_key,
-        prefixo_permitido,
-        modelo,
-        body,
-      ))
-      extrair_texto_resposta(resp_body)
-    },
-    fn() {
-      let body = corpo_resumo_para_modelo(prompt, modelo)
-      use resp_body <- result.try(post_gemini(
-        api_key,
-        prefixo_permitido,
-        modelo,
-        body,
-      ))
-      extrair_texto_resposta(resp_body)
-    },
-  )
+  let chamar_standard = fn() {
+    let body = corpo_resumo_para_modelo(prompt, modelo)
+    use resp_body <- result.try(post_gemini(
+      api_key,
+      prefixo_permitido,
+      modelo,
+      body,
+    ))
+    extrair_texto_resposta(resp_body)
+  }
+  case modelo_suporta_flex(modelo) {
+    False -> chamar_standard()
+    True ->
+      executar_resumo_com_fallback(
+        fn() {
+          let body = corpo_resumo_flex_para_modelo(prompt, modelo)
+          use resp_body <- result.try(post_gemini(
+            api_key,
+            prefixo_permitido,
+            modelo,
+            body,
+          ))
+          extrair_texto_resposta(resp_body)
+        },
+        chamar_standard,
+      )
+  }
 }
 
 /// Tenta resumir no tier Flex (~50% de desconto) e faz fallback imediato para
