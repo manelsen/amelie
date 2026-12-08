@@ -9,6 +9,7 @@ import (
 
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/types"
 )
 
 func TestOutboundPacerEnforcesMinGapAfterCompletion(t *testing.T) {
@@ -146,5 +147,116 @@ func TestConfigureDeviceProps(t *testing.T) {
 	}
 	if got := store.DeviceProps.GetPlatformType(); got != waCompanionReg.DeviceProps_CHROME {
 		t.Fatalf("DeviceProps.PlatformType = %v, want CHROME", got)
+	}
+}
+
+func TestBuildReactionMessageDMVsGroup(t *testing.T) {
+	now := time.UnixMilli(1700000000000)
+
+	for _, dmChat := range []string{"5531999999999@s.whatsapp.net", "123456789@lid"} {
+		chatJID, err := types.ParseJID(dmChat)
+		if err != nil {
+			t.Fatalf("ParseJID(%q): %v", dmChat, err)
+		}
+		msg := buildReactionMessage(chatJID, ReactRequest{
+			ChatID:    dmChat,
+			MessageID: "MSG1",
+			Sender:    dmChat,
+			Emoji:     "🤔",
+		}, now)
+		key := msg.GetReactionMessage().GetKey()
+		if key.Participant != nil {
+			t.Fatalf("DM %q não deve preencher Key.Participant, obteve %q", dmChat, key.GetParticipant())
+		}
+		if key.GetRemoteJID() != dmChat || key.GetID() != "MSG1" || key.GetFromMe() {
+			t.Fatalf("Key inesperada para DM %q: %+v", dmChat, key)
+		}
+		if msg.GetReactionMessage().GetText() != "🤔" || msg.GetReactionMessage().GetSenderTimestampMS() != now.UnixMilli() {
+			t.Fatalf("ReactionMessage inesperada: %+v", msg.GetReactionMessage())
+		}
+	}
+
+	groupChat := "120363000000000000@g.us"
+	groupJID, err := types.ParseJID(groupChat)
+	if err != nil {
+		t.Fatalf("ParseJID(%q): %v", groupChat, err)
+	}
+	groupMsg := buildReactionMessage(groupJID, ReactRequest{
+		ChatID:    groupChat,
+		MessageID: "MSG2",
+		Sender:    "5531999999999@s.whatsapp.net",
+		Emoji:     "👍",
+	}, now)
+	if got := groupMsg.GetReactionMessage().GetKey().GetParticipant(); got != "5531999999999@s.whatsapp.net" {
+		t.Fatalf("grupo deve preencher Key.Participant, obteve %q", got)
+	}
+}
+
+func TestPacerReadAndReactDelays(t *testing.T) {
+	pZero := newOutboundPacer(0, 0, 0)
+	if got := pZero.readDelayDuration(); got != 0 {
+		t.Fatalf("readDelayDuration com composingDelay=0 = %v, want 0", got)
+	}
+	if got := pZero.reactDelayDuration(); got != 0 {
+		t.Fatalf("reactDelayDuration com composingDelay=0 = %v, want 0", got)
+	}
+
+	p := newOutboundPacer(2*time.Second, 0, 1500*time.Millisecond)
+	for i := 0; i < 100; i++ {
+		rd := p.readDelayDuration()
+		if rd < 400*time.Millisecond || rd > 900*time.Millisecond {
+			t.Fatalf("readDelayDuration() = %v fora de [400ms, 900ms]", rd)
+		}
+		reactD := p.reactDelayDuration()
+		if reactD < 600*time.Millisecond || reactD > 1350*time.Millisecond {
+			t.Fatalf("reactDelayDuration() = %v fora de [600ms, 1350ms]", reactD)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	t0 := time.Now()
+	if err := p.sleepReadDelay(ctx); err == nil {
+		t.Fatal("sleepReadDelay deveria retornar erro para ctx cancelado")
+	}
+	if err := p.sleepReactDelay(ctx); err == nil {
+		t.Fatal("sleepReactDelay deveria retornar erro para ctx cancelado")
+	}
+	if time.Since(t0) > 50*time.Millisecond {
+		t.Fatalf("sleep cancelado demorou demais: %v", time.Since(t0))
+	}
+}
+
+type fakePresenceClient struct {
+	events []string
+}
+
+func (f *fakePresenceClient) MarkRead(_ context.Context, ids []types.MessageID, _ time.Time, _ types.JID, _ types.JID, _ ...types.ReceiptType) error {
+	f.events = append(f.events, "mark_read:"+string(ids[0]))
+	return nil
+}
+
+func (f *fakePresenceClient) SendChatPresence(_ context.Context, _ types.JID, state types.ChatPresence, _ types.ChatPresenceMedia) error {
+	f.events = append(f.events, "chat_presence:"+string(state))
+	return nil
+}
+
+func TestSendProtocolSequence(t *testing.T) {
+	jid, _ := types.ParseJID("5531999999999@s.whatsapp.net")
+	fake := &fakePresenceClient{}
+	p := newOutboundPacer(0, 0, 0)
+
+	err := prepareSendPresence(context.Background(), p, fake, jid, "MSG99", "5531999999999@s.whatsapp.net", 42)
+	if err != nil {
+		t.Fatalf("prepareSendPresence retornou erro: %v", err)
+	}
+	want := []string{"mark_read:MSG99", "chat_presence:composing", "chat_presence:paused"}
+	if len(fake.events) != len(want) {
+		t.Fatalf("sequência = %v, want %v", fake.events, want)
+	}
+	for i := range want {
+		if fake.events[i] != want[i] {
+			t.Fatalf("passo %d = %q, want %q (sequência %v)", i, fake.events[i], want[i], fake.events)
+		}
 	}
 }
