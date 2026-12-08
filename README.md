@@ -86,7 +86,8 @@ Disponível apenas em conversa privada para o identificador configurado em `TELE
 - `/status`: mostra estado do WhatsApp e do Telegram, uso de memória e processos da BEAM e contadores de mensagens.
 - `/reset_whatsapp`: limpa a sessão do WhatsApp e gera novo código de pareamento.
 - `/parear <numero>`: solicita um novo código de pareamento para o número informado.
-- `/unban <chat_id>`: remove a quarentena anti-spam de um chat.
+- `/ban <chat_id>`: bane permanentemente um chat (persistido em SQLite).
+- `/unban <chat_id>`: remove quarentena temporária ou banimento permanente de um chat.
 - `/spammers`: lista incidentes recentes e chats com mais ocorrências de anti-spam.
 
 ## Dicas para usuários de leitores de tela

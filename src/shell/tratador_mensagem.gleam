@@ -8,10 +8,10 @@ import core/privacidade
 import core/processador
 import core/recusa_conteudo
 import dominio/acao.{
-  AlterarModelo, BuscarUrlEResponder, ConsultarSpammers, ConsultarStatus,
-  DesbloquearChat, EnfileirarMidia, EnviarResposta, GerarEEnviar,
-  LimparHistorico, MidiaVideo, NaoResponder, ResetarWhatsApp, SalvarConfig,
-  SnapshotHistorico, SolicitarPareamento,
+  AlterarModelo, BanirChat, BuscarUrlEResponder, ConsultarSpammers,
+  ConsultarStatus, DesbloquearChat, EnfileirarMidia, EnviarResposta,
+  GerarEEnviar, LimparHistorico, MidiaVideo, NaoResponder, ResetarWhatsApp,
+  SalvarConfig, SnapshotHistorico, SolicitarPareamento,
 }
 import dominio/config.{type Config}
 import dominio/erro.{type Erro}
@@ -446,6 +446,7 @@ fn executar_acao(
     ConsultarStatus(chat_id) -> admin.consultar_status(chat_id, portas)
     ResetarWhatsApp(chat_id, args) ->
       admin.resetar_whatsapp(chat_id, args, portas)
+    BanirChat(chat_id, alvo) -> admin.banir_chat(chat_id, alvo, portas)
     DesbloquearChat(chat_id, alvo) ->
       admin.desbloquear_chat(chat_id, alvo, portas)
     ConsultarSpammers(chat_id) -> admin.consultar_spammers(chat_id, portas)

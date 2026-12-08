@@ -1,16 +1,16 @@
 // Despacha comandos. Puro — retorna Acao, não executa efeitos.
 
 import core/comando/catalogo.{
-  type RecursoToggle, CmdAjuda, CmdCego, CmdDesbloquear, CmdModelo, CmdModo,
-  CmdParear, CmdReset, CmdResetWhatsapp, CmdResumo, CmdSpammers, CmdStatus,
-  CmdToggle, RecursoAudio, RecursoDoc, RecursoImagem, RecursoLegenda,
+  type RecursoToggle, CmdAjuda, CmdBanir, CmdCego, CmdDesbloquear, CmdModelo,
+  CmdModo, CmdParear, CmdReset, CmdResetWhatsapp, CmdResumo, CmdSpammers,
+  CmdStatus, CmdToggle, RecursoAudio, RecursoDoc, RecursoImagem, RecursoLegenda,
   RecursoVideo,
 }
 import core/validacao
 import dominio/acao.{
-  type Acao, AlterarModelo, ConsultarSpammers, ConsultarStatus, DesbloquearChat,
-  EnviarResposta, LimparHistorico, ResetarWhatsApp, SalvarConfig,
-  SnapshotHistorico, SolicitarPareamento,
+  type Acao, AlterarModelo, BanirChat, ConsultarSpammers, ConsultarStatus,
+  DesbloquearChat, EnviarResposta, LimparHistorico, ResetarWhatsApp,
+  SalvarConfig, SnapshotHistorico, SolicitarPareamento,
 }
 import dominio/config.{type Config, Config, Curto, Longo}
 import dominio/erro.{type Erro}
@@ -35,6 +35,7 @@ pub fn executar(
     Ok(CmdParear) -> Ok([SolicitarPareamento(config.chat_id, args)])
     Ok(CmdStatus) -> Ok([ConsultarStatus(config.chat_id)])
     Ok(CmdResetWhatsapp) -> Ok([ResetarWhatsApp(config.chat_id, args)])
+    Ok(CmdBanir) -> Ok([BanirChat(config.chat_id, string.trim(args))])
     Ok(CmdDesbloquear) ->
       Ok([DesbloquearChat(config.chat_id, string.trim(args))])
     Ok(CmdSpammers) -> Ok([ConsultarSpammers(config.chat_id)])
@@ -61,6 +62,7 @@ fn ajuda(cfg: Config) -> List(Acao) {
     <> "`.parear` — status ou pareamento do WhatsApp (admin)\n"
     <> "`.status` — painel de status e métricas do sistema (admin)\n"
     <> "`.reset_whatsapp` — resetar sessão do WhatsApp (admin)\n"
+    <> "`.ban <chat_id>` — banir permanentemente um chat (admin)\n"
     <> "`.unban <chat_id>` — remover quarentena/bloqueio anti-spam (admin)\n"
     <> "`.spammers` — listar spammers recentes e bloqueios (admin)"
   [EnviarResposta(para: cfg.chat_id, corpo: texto)]

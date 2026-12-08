@@ -23,6 +23,7 @@ pub type ComandoReconhecido {
   CmdParear
   CmdStatus
   CmdResetWhatsapp
+  CmdBanir
   CmdDesbloquear
   CmdSpammers
 }
@@ -47,6 +48,7 @@ pub fn identificar(
     "parear" | "pair" | "whatsapp" -> Ok(CmdParear)
     "status" -> Ok(CmdStatus)
     "reset_whatsapp" | "reset-whatsapp" -> Ok(CmdResetWhatsapp)
+    "ban" | "banir" | "bloquear" -> Ok(CmdBanir)
     "unban" | "desbloquear" -> Ok(CmdDesbloquear)
     "spammers" | "bloqueados" -> Ok(CmdSpammers)
     _ -> Error(Nil)

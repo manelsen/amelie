@@ -11,5 +11,8 @@ pub type SpammerPorta {
     listar_recentes: fn(Int) -> Result(List(IncidenteSpam), Erro),
     listar_top: fn(Int) -> Result(List(ResumoSpammer), Erro),
     contar: fn() -> Result(Int, Erro),
+    banir: fn(String, String) -> Result(Nil, Erro),
+    desbanir: fn(String) -> Result(Bool, Erro),
+    listar_banidos: fn() -> Result(List(String), Erro),
   )
 }

@@ -135,6 +135,12 @@ pub fn consultar_status(chat_id: IdChat, portas: Portas) -> Result(Nil, Erro) {
       Ok(qtd) -> int.to_string(qtd)
       Error(Nil) -> "indisponível"
     }
+      <> "`\n"
+      <> "• Chats banidos permanentemente: `"
+      <> case anti_spam.contar_banidos(portas.anti_spam) {
+      Ok(qtd) -> int.to_string(qtd)
+      Error(Nil) -> "indisponível"
+    }
       <> "`",
     portas,
   )
@@ -167,6 +173,56 @@ pub fn resetar_whatsapp(
   }
 }
 
+pub fn banir_chat(
+  chat_id: IdChat,
+  alvo: String,
+  portas: Portas,
+) -> Result(Nil, Erro) {
+  case string.trim(alvo) {
+    "" ->
+      avisar(
+        chat_id,
+        "⚠️ Informe o chat_id ou telefone a ser banido.\nEx: `/ban 5531999990000`",
+        portas,
+      )
+    alvo_id ->
+      case anti_spam.banir(portas.anti_spam, alvo_id) {
+        Error(Nil) ->
+          avisar(
+            chat_id,
+            "⚠️ Anti-spam indisponível no momento (reiniciando). Tente de novo em instantes.",
+            portas,
+          )
+        Ok(Error(motivo)) -> avisar(chat_id, "⛔ " <> motivo, portas)
+        Ok(Ok(True)) ->
+          case portas.spammers.banir(alvo_id, "banimento manual") {
+            Ok(Nil) ->
+              avisar(
+                chat_id,
+                "🔨 Chat `" <> alvo_id <> "` banido permanentemente.",
+                portas,
+              )
+            Error(_) -> {
+              let _ = anti_spam.desbloquear(portas.anti_spam, alvo_id)
+              avisar(
+                chat_id,
+                "❌ Falha ao persistir o banimento no banco de dados. Tente novamente.",
+                portas,
+              )
+            }
+          }
+        Ok(Ok(False)) -> {
+          let _ = portas.spammers.banir(alvo_id, "banimento manual")
+          avisar(
+            chat_id,
+            "ℹ️ O chat `" <> alvo_id <> "` já estava banido.",
+            portas,
+          )
+        }
+      }
+  }
+}
+
 pub fn desbloquear_chat(
   chat_id: IdChat,
   alvo: String,
@@ -179,27 +235,30 @@ pub fn desbloquear_chat(
         "⚠️ Informe o chat_id a ser desbloqueado.\nEx: `.unban 5531999990000`",
         portas,
       )
-    alvo_id ->
-      case anti_spam.desbloquear(portas.anti_spam, alvo_id) {
-        Ok(True) ->
+    alvo_id -> {
+      let mem = anti_spam.desbloquear(portas.anti_spam, alvo_id)
+      let db = portas.spammers.desbanir(alvo_id)
+      case mem, db {
+        Ok(True), _ | _, Ok(True) ->
           avisar(
             chat_id,
             "✅ Chat `" <> alvo_id <> "` desbloqueado com sucesso!",
             portas,
           )
-        Error(Nil) ->
+        Error(Nil), _ ->
           avisar(
             chat_id,
             "⚠️ Anti-spam indisponível no momento (reiniciando). Tente de novo em instantes.",
             portas,
           )
-        Ok(False) ->
+        Ok(False), _ ->
           avisar(
             chat_id,
             "ℹ️ O chat `" <> alvo_id <> "` não estava em quarentena ou bloqueio.",
             portas,
           )
       }
+    }
   }
 }
 
@@ -207,7 +266,7 @@ pub fn consultar_spammers(
   chat_id: IdChat,
   portas: Portas,
 ) -> Result(Nil, Erro) {
-  let texto = case portas.spammers.listar_top(10) {
+  let bloco_incidentes = case portas.spammers.listar_top(10) {
     Ok([]) -> "🛡️ *Anti-Spam:* Nenhum incidente registrado no banco de dados."
     Ok(lista) ->
       "🛡️ *Spammers Registrados (Top 10):*\n\n"
@@ -224,8 +283,22 @@ pub fn consultar_spammers(
         })
         |> string.join("\n")
       }
-      <> "\n\n💡 Use `.unban <chat_id_ou_telefone>` para liberar."
     Error(_) -> "Erro ao consultar spammers no banco de dados."
   }
-  avisar(chat_id, texto, portas)
+  let bloco_banidos = case portas.spammers.listar_banidos() {
+    Ok([]) -> ""
+    Ok(banidos) ->
+      "\n\n🔨 *Banidos permanentemente ("
+      <> int.to_string(list.length(banidos))
+      <> "):*\n"
+      <> {
+        banidos
+        |> list.map(fn(alvo) { "• `" <> alvo <> "`" })
+        |> string.join("\n")
+      }
+    Error(_) -> ""
+  }
+  let rodape =
+    "\n\n💡 Use `.ban <chat_id_ou_telefone>` para banir ou `.unban <chat_id_ou_telefone>` para liberar."
+  avisar(chat_id, bloco_incidentes <> bloco_banidos <> rodape, portas)
 }

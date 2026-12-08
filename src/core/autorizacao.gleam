@@ -5,8 +5,8 @@
 // das cópias divergia (OU em vez de E).
 
 import dominio/acao.{
-  type Acao, AlterarModelo, ConsultarSpammers, ConsultarStatus, DesbloquearChat,
-  ResetarWhatsApp, SolicitarPareamento,
+  type Acao, AlterarModelo, BanirChat, ConsultarSpammers, ConsultarStatus,
+  DesbloquearChat, ResetarWhatsApp, SolicitarPareamento,
 }
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{type Mensagem}
@@ -27,6 +27,7 @@ pub fn exige_admin(acao: Acao) -> Bool {
     | SolicitarPareamento(..)
     | ConsultarStatus(..)
     | ResetarWhatsApp(..)
+    | BanirChat(..)
     | DesbloquearChat(..)
     | ConsultarSpammers(..) -> True
     _ -> False

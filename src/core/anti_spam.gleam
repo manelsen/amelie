@@ -135,11 +135,36 @@ type RegistroChat {
 
 /// Estado interno encapsulado do controle anti-spam por chat.
 pub opaque type EstadoAntiSpam {
-  EstadoAntiSpam(chats: Dict(IdChat, RegistroChat))
+  EstadoAntiSpam(chats: Dict(IdChat, RegistroChat), banidos: List(String))
 }
 
 pub fn novo_estado() -> EstadoAntiSpam {
-  EstadoAntiSpam(chats: dict.new())
+  EstadoAntiSpam(chats: dict.new(), banidos: [])
+}
+
+/// Inicializa o estado com banimentos permanentes já persistidos.
+pub fn novo_estado_com_banidos(banidos: List(String)) -> EstadoAntiSpam {
+  let limpos =
+    list.fold(banidos, [], fn(acc, item) {
+      let alvo = string.trim(item)
+      case alvo == "" || list.any(acc, id_chat.alvos_equivalentes(_, alvo)) {
+        True -> acc
+        False -> [alvo, ..acc]
+      }
+    })
+    |> list.reverse
+  EstadoAntiSpam(chats: dict.new(), banidos: limpos)
+}
+
+/// Verifica se o chat ou remetente corresponde a algum banimento permanente.
+pub fn esta_banido(
+  estado: EstadoAntiSpam,
+  chat_id: IdChat,
+  remetente: IdChat,
+) -> Bool {
+  list.any(estado.banidos, fn(alvo) {
+    id_chat.corresponde(chat_id, alvo) || id_chat.corresponde(remetente, alvo)
+  })
 }
 
 /// Quantidade de chats rastreados atualmente em memória.
@@ -176,7 +201,7 @@ fn salvar_registro(
   chat_id: IdChat,
   reg: RegistroChat,
 ) -> EstadoAntiSpam {
-  EstadoAntiSpam(chats: dict.insert(estado.chats, chat_id, reg))
+  EstadoAntiSpam(..estado, chats: dict.insert(estado.chats, chat_id, reg))
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +325,10 @@ pub fn avaliar_carga(
     estado,
     Permitido,
   ))
+  use <- bool.guard(esta_banido(estado, chat_id, remetente), #(
+    estado,
+    Silenciado(None),
+  ))
   let reg = obter_registro(estado, chat_id, agora_ms)
   case agora_ms < reg.bloqueio_conduta_ate_ms {
     True -> {
@@ -349,6 +378,10 @@ pub fn avaliar_atrasada_com_peso(
   use <- bool.guard(isento_admin(admin, chat_id, remetente), #(
     estado,
     Permitido,
+  ))
+  use <- bool.guard(esta_banido(estado, chat_id, remetente), #(
+    estado,
+    Silenciado(None),
   ))
   let dia_atual = agora_ms / dia_ms
   case dict.get(estado.chats, chat_id) {
@@ -650,31 +683,67 @@ fn avaliar_livre(
 // Comandos e Gestão de Estado
 // ---------------------------------------------------------------------------
 
-/// Libera todo chat que `alvo` identifica: o ID completo ou só o número.
+/// Adiciona um banimento permanente em memória (blackhole silencioso).
+/// Recusa alvo vazio ou tentativa de banir o próprio administrador.
+/// Retorna `Ok(#(novo_estado, True))` se inseriu, `Ok(#(estado, False))` se já estava banido.
+pub fn banir(
+  estado: EstadoAntiSpam,
+  alvo: String,
+  admin: Option(IdChat),
+) -> Result(#(EstadoAntiSpam, Bool), String) {
+  let alvo = string.trim(alvo)
+  use <- bool.guard(alvo == "", Error("Informe um chat_id ou telefone válido."))
+  let alvo_eh_admin = case admin {
+    Some(admin_id) -> id_chat.corresponde(admin_id, alvo)
+    None -> False
+  }
+  use <- bool.guard(
+    alvo_eh_admin,
+    Error("Não é possível banir o administrador."),
+  )
+  case list.any(estado.banidos, id_chat.alvos_equivalentes(_, alvo)) {
+    True -> Ok(#(estado, False))
+    False ->
+      Ok(#(EstadoAntiSpam(..estado, banidos: [alvo, ..estado.banidos]), True))
+  }
+}
+
+/// Quantidade de chats banidos permanentemente.
+pub fn contar_banidos(estado: EstadoAntiSpam) -> Int {
+  list.length(estado.banidos)
+}
+
+/// Libera todo chat que `alvo` identifica: quarentena temporária e banimento permanente.
 pub fn desbloquear(
   estado: EstadoAntiSpam,
   alvo: String,
 ) -> #(EstadoAntiSpam, Bool) {
-  let restante =
+  let chats_restantes =
     dict.filter(estado.chats, fn(chat_id, _) {
       !id_chat.corresponde(chat_id, alvo)
     })
-  #(
-    EstadoAntiSpam(chats: restante),
-    dict.size(restante) < dict.size(estado.chats),
-  )
+  let banidos_restantes =
+    list.filter(estado.banidos, fn(salvo) {
+      !id_chat.alvos_equivalentes(salvo, alvo)
+    })
+  let mudou =
+    dict.size(chats_restantes) < dict.size(estado.chats)
+    || list.length(banidos_restantes) < list.length(estado.banidos)
+  #(EstadoAntiSpam(chats: chats_restantes, banidos: banidos_restantes), mudou)
 }
 
 /// Consulta, sem gastar tokens, se a próxima mensagem do chat cairia na
-/// quarentena. Serve para não baixar mídia que vai ser descartada. Para
-/// mensagem atrasada só vale a quarentena do strike 3, como em
-/// `avaliar_atrasada`.
+/// quarentena ou banimento permanente. Serve para não baixar mídia que vai ser descartada.
 pub fn em_quarentena(
   estado: EstadoAntiSpam,
   chat_id: IdChat,
   atrasada: Bool,
   agora_ms: Int,
 ) -> Bool {
+  use <- bool.guard(
+    list.any(estado.banidos, id_chat.corresponde(chat_id, _)),
+    True,
+  )
   case dict.get(estado.chats, chat_id) {
     Ok(reg) -> {
       let em_rate_limit =
@@ -713,6 +782,10 @@ pub fn registrar_recusa_conteudo(
   use <- bool.guard(isento_admin(admin, chat_id, remetente), #(
     estado,
     Permitido,
+  ))
+  use <- bool.guard(esta_banido(estado, chat_id, remetente), #(
+    estado,
+    Silenciado(None),
   ))
   let reg = obter_registro(estado, chat_id, agora_ms)
   let recentes =
@@ -775,6 +848,7 @@ pub fn limpar_inativos(
   let hoje = agora_ms / dia_ms
   // Registro com contagem de hoje ou recusa de conduta na janela de 24h fica.
   EstadoAntiSpam(
+    ..estado,
     chats: dict.filter(estado.chats, fn(_k, reg) {
       agora_ms < reg.quarentena_ate_ms
       || agora_ms < reg.bloqueio_conduta_ate_ms

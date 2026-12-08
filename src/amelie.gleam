@@ -188,7 +188,7 @@ pub fn main() {
 
   let media_dir = sistema.ler_env_ou("MEDIA_TEMP_DIR", "/tmp/amelie-media")
   let #(_supervisor, procs) =
-    arvore_supervisao.iniciar_aplicacao_com_medicao(
+    arvore_supervisao.iniciar_aplicacao_completa(
       transacoes_p,
       mensageiro,
       ponte,
@@ -199,6 +199,7 @@ pub fn main() {
       admin_avisos,
       montar_poller,
       fn() { medir_disco_mb(db_path, media_dir) },
+      fn() { spammers_p.listar_banidos() |> result.unwrap([]) },
     )
     |> result.lazy_unwrap(fn() {
       panic as "falha ao iniciar árvore de supervisão de processos de suporte"

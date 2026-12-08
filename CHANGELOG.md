@@ -7,6 +7,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 ## [Não lançado]
 
 ### Adicionado
+- Comando administrativo `/ban <chat_id>` (aliases `.ban`, `/banir`, `/bloquear`) com banimento permanente persistido na tabela `banimentos` do SQLite e remoção integrada ao `/unban` (#118).
 - `Dockerfile` multi-target (`bridge`, `app` e `all-in-one` padrão), `entrypoint-bridge.sh`, `entrypoint-app.sh` e templates `systemd --user` em `deploy/podman/` para rodar em Podman Pod rootless com bancos, segredos e deploys isolados (#111, #112).
 - `serviceTier: "flex"` nos resumos de bloco (E3) restrito a modelos `gemini-4-*`, com fallback automático para `standard` em falhas transitórias (#105, #106).
 - `instrucao_sistema` explícita mapeada para `system_instruction` no Gemini, janela de 10 blocos recentes para cache implícito de prefixo e registro de `usageMetadata` em respostas HTTP 200 (#107, #108).
