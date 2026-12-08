@@ -13,6 +13,8 @@ whatsmeow-bridge/db/
 
 # Variáveis de ambiente
 .env
+.env.bridge
+.env.app
 cookies/
 
 # Arquivos de mídia temporários

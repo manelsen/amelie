@@ -1,0 +1,35 @@
+[Unit]
+Description=Amélie whatsmeow bridge (Podman rootless)
+BindsTo=amelie-pod.service
+After=amelie-pod.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+Environment=PATH=%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=-/usr/bin/env podman rm -f -i amelie-bridge
+ExecStart=/usr/bin/env podman run \
+  --rm \
+  --name amelie-bridge \
+  --pod amelie-pod \
+  --read-only \
+  --cap-drop=ALL \
+  --security-opt=no-new-privileges:true \
+  --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
+  -e TZ=America/Sao_Paulo \
+  -e BRIDGE_DB_PATH=/data/bridge/whatsapp.db \
+  -e BRIDGE_HOST=127.0.0.1 \
+  -e BRIDGE_PORT=8080 \
+  -e GLEAM_URL=http://127.0.0.1:4000/webhook \
+  -e MEDIA_TEMP_DIR=/run/amelie-media \
+  --env-file %h/git/amelie/.env.bridge \
+  -v %h/git/amelie/db/bridge:/data/bridge:rw \
+  -v %t/amelie-media:/run/amelie-media:rw \
+  localhost/amelie-bridge:latest
+ExecStop=/usr/bin/env podman stop -t 15 amelie-bridge
+
+[Install]
+WantedBy=default.target

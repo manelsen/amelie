@@ -1,0 +1,16 @@
+[Unit]
+Description=Podman Pod da Amélie (rede loopback compartilhada entre bridge e app)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=PATH=%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/bin/mkdir -p -m 0700 %t/amelie-media
+ExecStartPre=-/usr/bin/env podman pod rm -f amelie-pod
+ExecStart=/bin/sh -c 'podman pod create --name amelie-pod --userns=keep-id -p 127.0.0.1:4001:4000 --add-host a.whatsapp.net:57.144.249.32 && podman pod start amelie-pod'
+ExecStop=/usr/bin/env podman pod rm -f amelie-pod
+
+[Install]
+WantedBy=default.target

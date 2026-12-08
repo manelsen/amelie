@@ -1,7 +1,7 @@
 # Stage 1: Build do bridge Go (pure Go, sem CGO)
 # Versão fixa, alinhada ao go.mod. Para builds reproduzíveis, fixe também o
 # digest (golang:1.26-alpine@sha256:...) e deixe o Renovate atualizar.
-FROM golang:1.26-alpine AS go-builder
+FROM docker.io/library/golang:1.26-alpine AS go-builder
 
 RUN apk add --no-cache gcc musl-dev
 
@@ -31,8 +31,23 @@ RUN --mount=type=cache,target=/root/.cache/ccache \
     gleam export erlang-shipment
 
 # ---------------------------------------------------------------------------
-# Stage 3: Imagem final — mesma base Erlang do builder (evita mismatch de OTP)
-FROM ghcr.io/gleam-lang/gleam:v1.19.2-erlang-alpine
+# Stage 3a: Target enxuto apenas com o bridge Go (~25 MB, sem Erlang/ffmpeg/Python)
+FROM docker.io/library/alpine:3.21 AS bridge
+
+RUN apk add --no-cache ca-certificates tzdata \
+    && mkdir -p /data/bridge /run/amelie-media
+
+WORKDIR /bridge
+
+COPY --from=go-builder /bridge/bridge /usr/local/bin/amelie-bridge
+COPY entrypoint-bridge.sh /entrypoint-bridge.sh
+RUN chmod +x /entrypoint-bridge.sh
+
+CMD ["/entrypoint-bridge.sh"]
+
+# ---------------------------------------------------------------------------
+# Stage 3b: Target apenas com a aplicação Gleam (sem o binário do bridge)
+FROM ghcr.io/gleam-lang/gleam:v1.19.2-erlang-alpine AS app
 
 RUN apk add --no-cache sqlite-libs ca-certificates tzdata python3 py3-pillow ffmpeg libwebp-tools su-exec \
     && addgroup -S amelie \
@@ -42,14 +57,23 @@ WORKDIR /app
 
 COPY --from=gleam-builder /app/build/erlang-shipment ./build/erlang-shipment
 COPY --from=gleam-builder /app/config ./config
-COPY --from=go-builder /bridge/bridge /usr/local/bin/amelie-bridge
 
-# O entrypoint sobe como root, ajusta o dono do volume e cai para "amelie".
-RUN mkdir -p /data && chown amelie:amelie /data
+# Diretórios de volume e spool de mídia pré-criados para compatibilidade com --read-only.
+RUN mkdir -p /data /run/amelie-media && chown amelie:amelie /data
 
-COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY entrypoint-app.sh /entrypoint-app.sh
+RUN chmod +x /entrypoint-app.sh
 
 EXPOSE 4000
+
+CMD ["/entrypoint-app.sh"]
+
+# ---------------------------------------------------------------------------
+# Stage 3c (padrão): Imagem all-in-one compatível com docker compose up --build
+FROM app AS all-in-one
+
+COPY --from=go-builder /bridge/bridge /usr/local/bin/amelie-bridge
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 
 CMD ["/entrypoint.sh"]
