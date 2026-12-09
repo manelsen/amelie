@@ -11,7 +11,9 @@
          criar_ligado_e_monitorar/1, sair_falha_tarefa/0,
          adquirir_trava/1, liberar_trava/1,
          definir_telefone_sessao/1, limpar_telefone_sessao/0,
-         obter_telefone_sessao/0]).
+         obter_telefone_sessao/0,
+         instalar_tratador_sinais/0, aguardar_sinal_encerramento/0,
+         encerrar_processo/2, parar_clientes_http/0, encerrar_vm/0]).
 
 %% Retorna timestamp atual em milissegundos.
 now_ms() ->
@@ -160,10 +162,12 @@ memoria_processos_mb() ->
 contagem_processos() ->
     erlang:system_info(process_count).
 
-%% Garante que aplicações de rede (inets, ssl) estejam iniciadas no nó BEAM.
+%% Garante que aplicações de rede (ssl, inets) estejam iniciadas no nó BEAM.
+%% `ssl` inicia antes de `inets` para que, no shutdown reverso do OTP, `inets`
+%% feche conexões HTTP/TLS antes de `ssl` encerrar `tls_connection_sup`.
 ensure_applications_started() ->
-    {ok, _} = application:ensure_all_started(inets),
     {ok, _} = application:ensure_all_started(ssl),
+    {ok, _} = application:ensure_all_started(inets),
     nil.
 
 %% Envia corpo multipart já montado em Gleam para a Gemini File API.
@@ -375,3 +379,68 @@ obter_telefone_sessao() ->
         <<>> -> none;
         Tel -> {some, Tel}
     end.
+
+%% Instala handler em `erl_signal_server` para interceptar SIGTERM e SIGINT
+%% e notificar o processo atual em vez de acionar `init:stop/0` abruptamente.
+instalar_tratador_sinais() ->
+    _ = os:set_signal(sigterm, handle),
+    _ = os:set_signal(sigint, handle),
+    case gen_event:swap_handler(erl_signal_server, {erl_signal_handler, swap}, {amelie_sinal, self()}) of
+        ok -> ok;
+        {error, _} ->
+            _ = gen_event:add_handler(erl_signal_server, amelie_sinal, self()),
+            ok
+    end,
+    nil.
+
+%% Bloqueia até receber `sigterm` ou `sigint` via `amelie_sinal`.
+aguardar_sinal_encerramento() ->
+    receive
+        {sinal_encerramento, Sinal} -> atom_to_binary(Sinal, utf8)
+    end.
+
+%% Encerra ordenadamente um processo/supervisor OTP (com `shutdown`),
+%% aguardando até `TimeoutMs` antes de forçar `kill`.
+%% Ativa `trap_exit` temporariamente no chamador para não encerrar junto caso
+%% esteja ligado (`link`) ao processo encerrado.
+encerrar_processo(Pid, TimeoutMs) when is_pid(Pid), is_integer(TimeoutMs), TimeoutMs >= 0 ->
+    case is_process_alive(Pid) of
+        false ->
+            {ok, nil};
+        true ->
+            OldTrap = process_flag(trap_exit, true),
+            Ref = erlang:monitor(process, Pid),
+            erlang:exit(Pid, shutdown),
+            Resultado = receive
+                {'DOWN', Ref, process, Pid, _Reason} ->
+                    limpar_exit(Pid),
+                    {ok, nil}
+            after TimeoutMs ->
+                erlang:exit(Pid, kill),
+                receive
+                    {'DOWN', Ref, process, Pid, _} -> ok
+                after 1000 -> ok
+                end,
+                limpar_exit(Pid),
+                {error, nil}
+            end,
+            _ = process_flag(trap_exit, OldTrap),
+            Resultado
+    end.
+
+limpar_exit(Pid) ->
+    receive
+        {'EXIT', Pid, _} -> ok
+    after 0 -> ok
+    end.
+
+%% Para o `inets` (encerrando conexões `httpc`, inclusive long-polling)
+%% antes de derrubar a VM, para que o `ssl` feche sem `ShutdownError`.
+parar_clientes_http() ->
+    _ = application:stop(inets),
+    nil.
+
+%% Encerra a VM Erlang ordenadamente com código de saída 0.
+encerrar_vm() ->
+    ok = init:stop(0),
+    receive after infinity -> ok end.

@@ -119,3 +119,25 @@ pub fn parsear_nivel_log(valor: String) -> logging.LogLevel {
     _ -> logging.Info
   }
 }
+
+/// Instala o tratador de sinais (`SIGTERM`/`SIGINT`) na BEAM para permitir
+/// encerramento ordenado antes do `init:stop/0`.
+@external(erlang, "amelie_ffi", "instalar_tratador_sinais")
+pub fn instalar_tratador_sinais() -> Nil
+
+/// Bloqueia o processo atual até receber `SIGTERM` ou `SIGINT`.
+@external(erlang, "amelie_ffi", "aguardar_sinal_encerramento")
+pub fn aguardar_sinal_encerramento() -> String
+
+/// Encerra ordenadamente um processo ou supervisor OTP com `shutdown`,
+/// aguardando até `timeout_ms` antes de forçar `kill`.
+@external(erlang, "amelie_ffi", "encerrar_processo")
+pub fn encerrar_processo(pid: process.Pid, timeout_ms: Int) -> Result(Nil, Nil)
+
+/// Para o `inets` (`httpc`) para fechar conexões TLS pendentes antes de `ssl`.
+@external(erlang, "amelie_ffi", "parar_clientes_http")
+pub fn parar_clientes_http() -> Nil
+
+/// Encerra a VM BEAM ordenadamente com código de saída 0.
+@external(erlang, "amelie_ffi", "encerrar_vm")
+pub fn encerrar_vm() -> Nil
