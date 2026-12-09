@@ -198,7 +198,7 @@ pub fn executar_resumo_com_fallback(
       case deve_fazer_fallback_flex(e) {
         True -> {
           logging.log(
-            logging.Warning,
+            logging.Debug,
             "[Gemini] Resumo Flex indisponível ("
               <> erro.descricao(e)
               <> "); fazendo fallback para Standard",
@@ -880,7 +880,7 @@ fn post_gemini(
     }
     status -> {
       logging.log(
-        logging.Warning,
+        nivel_log_erro_http(status),
         "[Gemini] HTTP "
           <> int.to_string(status)
           <> " ("
@@ -890,6 +890,15 @@ fn post_gemini(
       )
       Error(erro.ia_status("Gemini", status))
     }
+  }
+}
+
+/// HTTP 503 é erro transitório de capacidade (com retry/fallback automático),
+/// então vai em `Debug`; demais códigos HTTP seguem em `Warning`.
+pub fn nivel_log_erro_http(status: Int) -> logging.LogLevel {
+  case status {
+    503 -> logging.Debug
+    _ -> logging.Warning
   }
 }
 
