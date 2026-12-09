@@ -110,3 +110,7 @@ pub fn amelie_sinal_notifica_sigterm_uma_unica_vez_e_ignora_sighup_test() {
   let _ = parar_gen_event(mgr)
   Nil
 }
+
+pub fn instalar_tratador_sinais_nao_falha_no_boot_test() {
+  sistema.instalar_tratador_sinais() |> should.equal(Nil)
+}

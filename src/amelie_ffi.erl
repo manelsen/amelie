@@ -383,8 +383,7 @@ obter_telefone_sessao() ->
 %% Instala handler em `erl_signal_server` para interceptar SIGTERM e SIGINT
 %% e notificar o processo atual em vez de acionar `init:stop/0` abruptamente.
 instalar_tratador_sinais() ->
-    _ = os:set_signal(sigterm, handle),
-    _ = os:set_signal(sigint, handle),
+    _ = try os:set_signal(sigterm, handle) catch _:_ -> ok end,
     case gen_event:swap_handler(erl_signal_server, {erl_signal_handler, swap}, {amelie_sinal, self()}) of
         ok -> ok;
         {error, _} ->
