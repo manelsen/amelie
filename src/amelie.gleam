@@ -16,7 +16,6 @@ import adaptadores/whatsmeow_webhook
 import dominio/id_chat.{type IdChat}
 import dominio/provedores_config
 import gleam/bytes_tree
-import gleam/erlang/process
 import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
@@ -81,6 +80,7 @@ pub fn main() {
     sistema.parsear_nivel_log(sistema.ler_env_ou("LOG_LEVEL", "info")),
   )
   garantir_aplicacoes_iniciadas()
+  sistema.instalar_tratador_sinais()
 
   let bridge_token = seguranca_http.token_ponte()
   let assert True = string.byte_size(bridge_token) >= 32
@@ -190,8 +190,8 @@ pub fn main() {
   }
 
   let media_dir = sistema.ler_env_ou("MEDIA_TEMP_DIR", "/tmp/amelie-media")
-  let #(_supervisor, procs) =
-    arvore_supervisao.iniciar_aplicacao_completa(
+  let #(supervisor_pid, procs) =
+    arvore_supervisao.iniciar_aplicacao_com_controle(
       transacoes_p,
       mensageiro,
       ponte,
@@ -223,13 +223,19 @@ pub fn main() {
       poller_telegram: procs.poller_telegram,
     )
 
-  let assert Ok(_) =
+  let assert Ok(servidor) =
     mist.new(fn(req) { tratar_requisicao(req, rotas) })
     |> mist.port(port)
     |> mist.bind("0.0.0.0")
     |> mist.start
 
-  process.sleep_forever()
+  let sinal = sistema.aguardar_sinal_encerramento()
+  logging.log(logging.Info, "Encerrando Amélie (" <> sinal <> ")...")
+  let _ = sistema.encerrar_processo(servidor.pid, 5000)
+  let _ = sistema.encerrar_processo(supervisor_pid, 10_000)
+  sistema.parar_clientes_http()
+  logging.log(logging.Info, "Amélie encerrada")
+  sistema.encerrar_vm()
 }
 
 // ---------------------------------------------------------------------------

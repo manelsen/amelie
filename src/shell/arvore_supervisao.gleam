@@ -192,6 +192,81 @@ pub fn iniciar_aplicacao_completa(
   #(static_supervisor.Supervisor, ProcessosSupervisionados),
   actor.StartError,
 ) {
+  case
+    iniciar_aplicacao_interna(
+      transacoes,
+      mensageiro,
+      ponte,
+      video_contexto,
+      deletar_arquivo_remoto,
+      intervalo_manutencao_ms,
+      intervalo_offline_ms,
+      admin_chat_id,
+      montar_poller_telegram,
+      medir_disco_mb,
+      carregar_banidos,
+    )
+  {
+    Ok(#(started, procs)) -> Ok(#(started.data, procs))
+    Error(err) -> Error(err)
+  }
+}
+
+/// Inicia a árvore de supervisão devolvendo o `Pid` do supervisor raiz para
+/// permitir encerramento gracioso ordenado (`SIGTERM`/`SIGINT`).
+pub fn iniciar_aplicacao_com_controle(
+  transacoes: TransacaoPorta,
+  mensageiro: MensageiroPorta,
+  ponte: PontePorta,
+  video_contexto: VideoContextoPorta,
+  deletar_arquivo_remoto: fn(String) -> Result(Nil, Erro),
+  intervalo_manutencao_ms: Int,
+  intervalo_offline_ms: Option(Int),
+  admin_chat_id: Option(IdChat),
+  montar_poller_telegram: Option(
+    fn(ProcessosSupervisionados) -> receptor_telegram.ConfigPoller,
+  ),
+  medir_disco_mb: fn() -> Int,
+  carregar_banidos: fn() -> List(String),
+) -> Result(#(process.Pid, ProcessosSupervisionados), actor.StartError) {
+  case
+    iniciar_aplicacao_interna(
+      transacoes,
+      mensageiro,
+      ponte,
+      video_contexto,
+      deletar_arquivo_remoto,
+      intervalo_manutencao_ms,
+      intervalo_offline_ms,
+      admin_chat_id,
+      montar_poller_telegram,
+      medir_disco_mb,
+      carregar_banidos,
+    )
+  {
+    Ok(#(started, procs)) -> Ok(#(started.pid, procs))
+    Error(err) -> Error(err)
+  }
+}
+
+fn iniciar_aplicacao_interna(
+  transacoes: TransacaoPorta,
+  mensageiro: MensageiroPorta,
+  ponte: PontePorta,
+  video_contexto: VideoContextoPorta,
+  deletar_arquivo_remoto: fn(String) -> Result(Nil, Erro),
+  intervalo_manutencao_ms: Int,
+  intervalo_offline_ms: Option(Int),
+  admin_chat_id: Option(IdChat),
+  montar_poller_telegram: Option(
+    fn(ProcessosSupervisionados) -> receptor_telegram.ConfigPoller,
+  ),
+  medir_disco_mb: fn() -> Int,
+  carregar_banidos: fn() -> List(String),
+) -> Result(
+  #(actor.Started(static_supervisor.Supervisor), ProcessosSupervisionados),
+  actor.StartError,
+) {
   let name_cb_gemini = process.new_name("amelie_cb_gemini")
   let name_cb_openrouter = process.new_name("amelie_cb_openrouter")
   let name_cache_gemini = process.new_name("amelie_cache_gemini")
@@ -304,7 +379,7 @@ pub fn iniciar_aplicacao_completa(
   }
 
   case static_supervisor.start(builder) {
-    Ok(started) -> Ok(#(started.data, procs))
+    Ok(started) -> Ok(#(started, procs))
     Error(err) -> Error(err)
   }
 }
