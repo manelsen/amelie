@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleeunit/should
+import logging
 import shell/ia_resiliente
 
 pub fn junta_todas_as_partes_de_texto_test() {
@@ -458,4 +459,13 @@ pub fn modelo_suporta_flex_apenas_gemini_4_test() {
   gemini_http.modelo_suporta_flex("gemini-4-hydrogen") |> should.be_true
   gemini_http.modelo_suporta_flex("gemini-3.5-flash-lite") |> should.be_false
   gemini_http.modelo_suporta_flex("gemini-2.5-flash") |> should.be_false
+}
+
+pub fn nivel_log_erro_http_rebaixa_503_para_debug_test() {
+  gemini_http.nivel_log_erro_http(503) |> should.equal(logging.Debug)
+  gemini_http.nivel_log_erro_http(400) |> should.equal(logging.Warning)
+  gemini_http.nivel_log_erro_http(401) |> should.equal(logging.Warning)
+  gemini_http.nivel_log_erro_http(403) |> should.equal(logging.Warning)
+  gemini_http.nivel_log_erro_http(429) |> should.equal(logging.Warning)
+  gemini_http.nivel_log_erro_http(500) |> should.equal(logging.Warning)
 }
