@@ -22,6 +22,7 @@ import shell/despachante_ia
 import shell/fila_midia
 import shell/tratador/base
 import shell/tratador/conversa
+import shell/tratador/respostas_ia
 import shell/tratador_mensagem
 
 @external(erlang, "amelie_ffi", "now_ms")
@@ -184,6 +185,27 @@ pub fn formatar_enfileiramento_log_alinha_prefixo_por_tipo_test() {
   |> should.equal("[A5890] [Doc] Em processamento")
   conversa.formatar_enfileiramento_log(MidiaSticker, msg)
   |> should.equal("[A5890] [Sticker] Em processamento")
+}
+
+pub fn formatacao_logs_texto_padronizados_test() {
+  let assert Ok(chat_id) = id_chat.whatsapp("556399992832@s.whatsapp.net")
+  let msg =
+    Mensagem(
+      ..fixtures.mensagem_texto("olá"),
+      chat_id: chat_id,
+      message_id: Some("A589099999"),
+    )
+
+  respostas_ia.formatar_enfileiramento_texto_log(msg)
+  |> should.equal("[A5890] [Texto] Em processamento")
+
+  respostas_ia.formatar_inicio_texto_log(msg, chat_id)
+  |> should.equal(
+    "[A5890] [Texto] Iniciando processamento para 5563****2832@s.whatsapp.net",
+  )
+
+  respostas_ia.formatar_conclusao_texto_log(msg)
+  |> should.equal("[A5890] [Texto] Concluído")
 }
 
 pub fn tratar_com_rate_limit_envia_aviso_ao_usuario_test() {

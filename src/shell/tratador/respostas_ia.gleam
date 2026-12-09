@@ -29,6 +29,21 @@ import shell/tratador/base.{
 /// Depois disso, perguntas sobre o último vídeo não usam mais o arquivo dele.
 const validade_contexto_video_s = video_contexto.validade_segundos
 
+pub fn formatar_enfileiramento_texto_log(msg: Mensagem) -> String {
+  "[" <> extrair_trace_id(msg) <> "] [Texto] Em processamento"
+}
+
+pub fn formatar_inicio_texto_log(msg: Mensagem, para: IdChat) -> String {
+  "["
+  <> extrair_trace_id(msg)
+  <> "] [Texto] Iniciando processamento para "
+  <> privacidade.mascarar(para)
+}
+
+pub fn formatar_conclusao_texto_log(msg: Mensagem) -> String {
+  "[" <> extrair_trace_id(msg) <> "] [Texto] Concluído"
+}
+
 pub fn gerar_e_enviar(
   para: IdChat,
   prompt: String,
@@ -40,14 +55,7 @@ pub fn gerar_e_enviar(
   case portas.video_contexto.obter(para) {
     Ok(option.Some(ctx)) ->
       responder_sobre_video(para, ctx, prompt, msg, cfg, hist, portas)
-    _ -> {
-      logging.log(
-        logging.Info,
-        "["
-          <> extrair_trace_id(msg)
-          <> "] Enviando texto gerado pela IA para "
-          <> privacidade.mascarar(para),
-      )
+    _ ->
       responder_com_ia(
         para,
         option.Some(montador.instrucao_sistema(cfg)),
@@ -57,7 +65,6 @@ pub fn gerar_e_enviar(
         hist,
         portas,
       )
-    }
   }
 }
 
@@ -126,6 +133,8 @@ fn responder_com_ia(
       relevantes,
       cfg.historico_max,
     )
+  logging.log(logging.Info, formatar_enfileiramento_texto_log(msg))
+  logging.log(logging.Debug, formatar_inicio_texto_log(msg, para))
   use resposta <- result.try(despachante_ia.gerar_texto(
     portas.despachante_ia,
     instrucao_sistema,
@@ -134,6 +143,7 @@ fn responder_com_ia(
     cfg.provedor,
     cfg.modelo,
   ))
+  logging.log(logging.Info, formatar_conclusao_texto_log(msg))
   entregar_resposta_ia(para, resposta, texto_usuario, msg, cfg, portas)
 }
 
@@ -165,8 +175,9 @@ fn responder_sobre_video(
   })
 
   let texto_usuario = extrair_texto_usuario(msg)
+  logging.log(logging.Info, formatar_enfileiramento_texto_log(msg))
   logging.log(
-    logging.Info,
+    logging.Debug,
     "["
       <> extrair_trace_id(msg)
       <> "] Respondendo dúvida de follow-up sobre vídeo para "
@@ -209,6 +220,7 @@ fn responder_sobre_video(
       portas,
     )
   })
+  logging.log(logging.Info, formatar_conclusao_texto_log(msg))
   use _ <- result.try(entregar_resposta_ia(
     para,
     resposta,
