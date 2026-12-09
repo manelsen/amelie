@@ -77,6 +77,9 @@ pub fn main() {
   |> dot_env.load
 
   logging.configure()
+  logging.set_level(
+    sistema.parsear_nivel_log(sistema.ler_env_ou("LOG_LEVEL", "info")),
+  )
   garantir_aplicacoes_iniciadas()
 
   let bridge_token = seguranca_http.token_ponte()

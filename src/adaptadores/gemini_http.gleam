@@ -871,7 +871,7 @@ fn post_gemini(
       case gemini_diagnostico.resumir_uso(resp.body) {
         Some(resumo) ->
           logging.log(
-            logging.Info,
+            logging.Debug,
             "[Gemini] Uso (" <> modelo <> "): " <> resumo,
           )
         None -> Nil

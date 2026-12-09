@@ -2,7 +2,9 @@
 // entrega, histórico e contexto de vídeo para follow-up.
 
 import core/recusa_conteudo
-import dominio/acao.{MidiaAudio, MidiaImagem, MidiaVideo}
+import dominio/acao.{
+  MidiaAudio, MidiaDocumento, MidiaImagem, MidiaSticker, MidiaVideo,
+}
 import dominio/erro
 import dominio/id_chat
 import dominio/mensagem.{type Turno, Mensagem, TurnoAssistente, TurnoUsuario}
@@ -492,4 +494,40 @@ pub fn video_recusado_e_apagado_e_nao_vira_contexto_test() {
   |> should.equal(Ok(#(msg.chat_id, recusa_conteudo.mensagem_usuario)))
   process.receive(envios, 300) |> should.equal(Error(Nil))
   process.receive(eventos, 100) |> should.equal(Error(Nil))
+}
+
+pub fn formatacao_logs_midia_test() {
+  let assert Ok(chat_id) = id_chat.whatsapp("556399992832@s.whatsapp.net")
+  let msg_com_id =
+    Mensagem(
+      ..fixtures.mensagem_imagem(),
+      chat_id: chat_id,
+      message_id: Some("3A28A99999"),
+    )
+  let msg_sem_id = Mensagem(..msg_com_id, message_id: None)
+
+  fila_midia.rotulo_log(MidiaImagem) |> should.equal("Imagem")
+  fila_midia.rotulo_log(MidiaAudio) |> should.equal("Áudio")
+  fila_midia.rotulo_log(MidiaVideo) |> should.equal("Vídeo")
+  fila_midia.rotulo_log(MidiaDocumento) |> should.equal("Doc")
+  fila_midia.rotulo_log(MidiaSticker) |> should.equal("Sticker")
+
+  fila_midia.formatar_inicio_log(MidiaImagem, msg_com_id, chat_id)
+  |> should.equal(
+    "[3A28A] [Imagem] Iniciando processamento para 5563****2832@s.whatsapp.net",
+  )
+
+  fila_midia.formatar_inicio_log(MidiaImagem, msg_sem_id, chat_id)
+  |> should.equal(
+    "[Imagem] Iniciando processamento para 5563****2832@s.whatsapp.net",
+  )
+
+  fila_midia.formatar_conclusao_log(MidiaImagem, msg_com_id)
+  |> should.equal("[3A28A] [Imagem] Concluída")
+
+  fila_midia.formatar_conclusao_log(MidiaAudio, msg_com_id)
+  |> should.equal("[3A28A] [Áudio] Concluído")
+
+  fila_midia.formatar_conclusao_log(MidiaVideo, msg_sem_id)
+  |> should.equal("[Vídeo] Concluído")
 }

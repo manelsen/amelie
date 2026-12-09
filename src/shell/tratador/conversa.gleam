@@ -22,7 +22,9 @@ import shell/anti_spam
 import shell/despachante_ia
 import shell/fila_midia
 import shell/sistema
-import shell/tratador/base.{type Portas, avisar, entregar, responder}
+import shell/tratador/base.{
+  type Portas, avisar, entregar, extrair_trace_id, responder,
+}
 import shell/tratador/respostas_ia
 
 const prompt_resumo =
@@ -51,8 +53,11 @@ pub fn enfileirar_midia(
 ) -> Result(Nil, Erro) {
   logging.log(
     logging.Info,
-    "Enfileirando mídia para processamento no chat "
-      <> privacidade.mascarar(chat_id),
+    "["
+      <> extrair_trace_id(msg)
+      <> "] "
+      <> fila_midia.rotulo_log(tipo)
+      <> " em processamento",
   )
   // O turno do usuário é gravado pela fila_midia, junto com a resposta,
   // só quando a descrição dá certo.
