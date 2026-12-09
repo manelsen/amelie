@@ -116,10 +116,7 @@ fn executar_job(
     Some(motivo) -> {
       logging.log(
         logging.Error,
-        "["
-          <> rotulo_log(tipo)
-          <> "]"
-          <> tag_trace(msg)
+        prefixo_log(tipo, msg)
           <> " Job "
           <> motivo
           <> " para "
@@ -261,11 +258,7 @@ fn descrever(
   ctx: Contexto,
   gerar: fn() -> Result(String, Erro),
 ) -> Result(Nil, Erro) {
-  let prefixo = "[" <> rotulo_log(tipo) <> "]" <> tag_trace(msg)
-  logging.log(
-    logging.Info,
-    prefixo <> " Iniciando processamento para " <> privacidade.mascarar(chat_id),
-  )
+  logging.log(logging.Debug, formatar_inicio_log(tipo, msg, chat_id))
   case ctx.atrasada {
     False -> reagir_inicio(msg, ctx.mensageiro)
     True -> Nil
@@ -273,10 +266,7 @@ fn descrever(
   use resposta <- result.try(
     gerar() |> result.map_error(avisar_falha(chat_id, msg, ctx, _)),
   )
-  logging.log(
-    logging.Info,
-    prefixo <> " Concluído para " <> privacidade.mascarar(chat_id),
-  )
+  logging.log(logging.Info, formatar_conclusao_log(tipo, msg))
   metricas.registrar(ctx.metricas, metricas_resumo.MidiaPorTipo(tipo))
   case ctx.atrasada {
     False -> reagir(msg, "🆗", ctx.mensageiro)
@@ -398,20 +388,45 @@ fn lembrar_video(chat_id: IdChat, uri: String, ctx: Contexto) -> Nil {
   |> sistema.registrar_falha("Falha ao guardar contexto de vídeo")
 }
 
+pub fn formatar_inicio_log(
+  tipo: TipoMidia,
+  msg: Mensagem,
+  chat_id: IdChat,
+) -> String {
+  prefixo_log(tipo, msg)
+  <> " Iniciando processamento para "
+  <> privacidade.mascarar(chat_id)
+}
+
+pub fn formatar_conclusao_log(tipo: TipoMidia, msg: Mensagem) -> String {
+  prefixo_log(tipo, msg) <> " " <> participio_concluido(tipo)
+}
+
+fn prefixo_log(tipo: TipoMidia, msg: Mensagem) -> String {
+  tag_trace(msg) <> "[" <> rotulo_log(tipo) <> "]"
+}
+
 fn tag_trace(msg: Mensagem) -> String {
   case msg.message_id {
-    option.Some(id) if id != "" -> " [" <> string.slice(id, 0, 5) <> "]"
+    option.Some(id) if id != "" -> "[" <> string.slice(id, 0, 5) <> "] "
     _ -> ""
   }
 }
 
-fn rotulo_log(tipo: TipoMidia) -> String {
+pub fn rotulo_log(tipo: TipoMidia) -> String {
   case tipo {
     MidiaImagem -> "Imagem"
     MidiaAudio -> "Áudio"
     MidiaVideo -> "Vídeo"
     MidiaDocumento -> "Doc"
     MidiaSticker -> "Sticker"
+  }
+}
+
+fn participio_concluido(tipo: TipoMidia) -> String {
+  case tipo {
+    MidiaImagem -> "Concluída"
+    MidiaAudio | MidiaVideo | MidiaDocumento | MidiaSticker -> "Concluído"
   }
 }
 

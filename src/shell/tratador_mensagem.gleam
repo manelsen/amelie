@@ -68,16 +68,7 @@ fn tratar_chegada(
   chegada: Chegada,
 ) -> Result(Nil, Erro) {
   let trace_id = extrair_trace_id(msg)
-  logging.log(
-    logging.Info,
-    "["
-      <> trace_id
-      <> "] Mensagem recebida do chat "
-      <> privacidade.mascarar(msg.chat_id)
-      <> " (remetente: "
-      <> privacidade.mascarar(msg.remetente)
-      <> ")",
-  )
+  logging.log(logging.Info, "[" <> trace_id <> "] Mensagem recebida")
 
   use <- bool.lazy_guard(mensagem_antiga(msg), fn() {
     logging.log(
@@ -318,13 +309,7 @@ fn processar_mensagem(
   portas: Portas,
 ) -> Result(Nil, Erro) {
   let trace_id = extrair_trace_id(msg)
-  logging.log(
-    logging.Info,
-    "["
-      <> trace_id
-      <> "] Processando mensagem: "
-      <> privacidade.mascarar(msg.chat_id),
-  )
+  logging.log(logging.Debug, "[" <> trace_id <> "] Processando mensagem")
 
   portas.usuarios.registrar(msg.chat_id)
   |> sistema.registrar_falha("Falha ao registrar usuário")

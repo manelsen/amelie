@@ -8,6 +8,7 @@ import gleam/erlang/process
 import gleam/int
 import gleam/option.{type Option}
 import gleam/result
+import gleam/string
 import logging
 
 /// URL da ponte whatsmeow quando WHATSMEOW_URL não está definida.
@@ -104,5 +105,17 @@ pub fn registrar_falha(resultado: Result(a, Erro), contexto: String) -> Nil {
     Ok(_) -> Nil
     Error(e) ->
       logging.log(logging.Warning, contexto <> ": " <> erro.descricao(e))
+  }
+}
+
+/// Converte o valor de `LOG_LEVEL` no nível correspondente; valores vazios ou
+/// desconhecidos caem em `Info`.
+pub fn parsear_nivel_log(valor: String) -> logging.LogLevel {
+  case string.lowercase(string.trim(valor)) {
+    "debug" -> logging.Debug
+    "info" -> logging.Info
+    "warn" | "warning" -> logging.Warning
+    "error" -> logging.Error
+    _ -> logging.Info
   }
 }
