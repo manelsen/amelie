@@ -67,3 +67,9 @@ pub fn post_json_respeita_timeout_explicito_test() {
   cliente_http.post_json(base <> "/lento", [], "{}", 50)
   |> should.equal(Error(cliente_http.Transporte(httpc.ResponseTimeout)))
 }
+
+pub fn timeout_delecao_remota_e_60s_test() {
+  cliente_http.timeout_delecao_ms |> should.equal(60_000)
+  { cliente_http.timeout_delecao_ms > cliente_http.timeout_curto_ms }
+  |> should.be_true
+}

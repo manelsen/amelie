@@ -771,7 +771,7 @@ fn deletar_arquivo(
 
   let req = req |> request.set_method(http.Delete)
   use resp <- result.try(
-    cliente_http.enviar(req, cliente_http.timeout_curto_ms)
+    cliente_http.enviar(req, cliente_http.timeout_delecao_ms)
     |> result.map_error(fn(e) {
       erro.comunicacao(
         "falha ao apagar arquivo no Gemini: " <> string.inspect(e),
