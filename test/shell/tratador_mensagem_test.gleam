@@ -1,5 +1,8 @@
 import core/anti_spam as core_anti_spam
 import core/recusa_conteudo
+import dominio/acao.{
+  MidiaAudio, MidiaDocumento, MidiaImagem, MidiaSticker, MidiaVideo,
+}
 import dominio/erro
 import dominio/id_chat.{type IdChat}
 import dominio/mensagem.{Mensagem}
@@ -18,6 +21,7 @@ import portas/ia_porta
 import shell/despachante_ia
 import shell/fila_midia
 import shell/tratador/base
+import shell/tratador/conversa
 import shell/tratador_mensagem
 
 @external(erlang, "amelie_ffi", "now_ms")
@@ -164,6 +168,22 @@ pub fn extrair_trace_id_test() {
     0,
     5,
   ))
+}
+
+pub fn formatar_enfileiramento_log_alinha_prefixo_por_tipo_test() {
+  let msg =
+    Mensagem(..fixtures.mensagem_imagem(), message_id: Some("A589099999"))
+
+  conversa.formatar_enfileiramento_log(MidiaImagem, msg)
+  |> should.equal("[A5890] [Imagem] Em processamento")
+  conversa.formatar_enfileiramento_log(MidiaAudio, msg)
+  |> should.equal("[A5890] [Áudio] Em processamento")
+  conversa.formatar_enfileiramento_log(MidiaVideo, msg)
+  |> should.equal("[A5890] [Vídeo] Em processamento")
+  conversa.formatar_enfileiramento_log(MidiaDocumento, msg)
+  |> should.equal("[A5890] [Doc] Em processamento")
+  conversa.formatar_enfileiramento_log(MidiaSticker, msg)
+  |> should.equal("[A5890] [Sticker] Em processamento")
 }
 
 pub fn tratar_com_rate_limit_envia_aviso_ao_usuario_test() {
