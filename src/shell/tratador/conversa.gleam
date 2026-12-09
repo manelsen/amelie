@@ -43,6 +43,17 @@ pub fn limpar_historico(
   portas.historico.limpar(chat_id)
 }
 
+pub fn formatar_enfileiramento_log(
+  tipo: acao.TipoMidia,
+  msg: Mensagem,
+) -> String {
+  "["
+  <> extrair_trace_id(msg)
+  <> "] ["
+  <> fila_midia.rotulo_log(tipo)
+  <> "] Em processamento"
+}
+
 pub fn enfileirar_midia(
   chat_id: IdChat,
   tipo: acao.TipoMidia,
@@ -51,14 +62,7 @@ pub fn enfileirar_midia(
   atrasada: Bool,
   portas: Portas,
 ) -> Result(Nil, Erro) {
-  logging.log(
-    logging.Info,
-    "["
-      <> extrair_trace_id(msg)
-      <> "] "
-      <> fila_midia.rotulo_log(tipo)
-      <> " em processamento",
-  )
+  logging.log(logging.Info, formatar_enfileiramento_log(tipo, msg))
   // O turno do usuário é gravado pela fila_midia, junto com a resposta,
   // só quando a descrição dá certo.
   let ia_porta =
