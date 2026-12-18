@@ -1,0 +1,35 @@
+[Unit]
+Description=Amélie whatsmeow bridge (Podman rootless)
+Wants=network-online.target
+After=amelie-pod.service network-online.target
+
+[Container]
+ContainerName=amelie-bridge
+# :latest — para atualizar: `podman pull ghcr.io/manelsen/amelie-bridge:latest &&
+# systemctl --user restart amelie-bridge.service`. Para pinar, use sha-<commit>.
+Image=ghcr.io/manelsen/amelie-bridge:latest
+Pod=amelie.pod
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+Tmpfs=/tmp:rw,nosuid,nodev,mode=1777,size=256m
+Environment=TZ=America/Sao_Paulo
+Environment=BRIDGE_DB_PATH=/data/bridge/whatsapp.db
+Environment=BRIDGE_HOST=127.0.0.1
+Environment=BRIDGE_PORT=8080
+Environment=GLEAM_URL=http://127.0.0.1:4000/webhook
+Environment=MEDIA_TEMP_DIR=/run/amelie-media
+EnvironmentFile=%h/git/amelie/.env.bridge
+Volume=%h/git/amelie/db/bridge:/data/bridge:rw
+Volume=%t/amelie-media:/run/amelie-media:rw
+StopTimeout=15
+# Depois de validar o deploy manual, descomente para autoatualização:
+# AutoUpdate=registry
+
+[Service]
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,34 @@
+[Unit]
+Description=Amélie aplicação Gleam (Podman rootless)
+Wants=network-online.target
+After=amelie-pod.service amelie-bridge.service network-online.target
+
+[Container]
+ContainerName=amelie-app
+# :latest — para atualizar: `podman pull ghcr.io/manelsen/amelie-app:latest &&
+# systemctl --user restart amelie-app.service`. Para pinar, use sha-<commit>.
+Image=ghcr.io/manelsen/amelie-app:latest
+Pod=amelie.pod
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+Tmpfs=/tmp:rw,nosuid,nodev,mode=1777,size=256m
+Environment=TZ=America/Sao_Paulo
+Environment=DB_PATH=/data/amelie.sqlite
+Environment=ERL_CRASH_DUMP=/tmp/erl_crash.dump
+Environment=WHATSMEOW_URL=http://127.0.0.1:8080
+Environment=MEDIA_TEMP_DIR=/run/amelie-media
+EnvironmentFile=%h/git/amelie/.env.app
+Volume=%h/git/amelie/db/app:/data:rw
+Volume=%t/amelie-media:/run/amelie-media:rw
+StopTimeout=20
+# Depois de validar o deploy manual, descomente para autoatualização:
+# AutoUpdate=registry
+
+[Service]
+Restart=always
+RestartSec=3
+TimeoutStopSec=25
+
+[Install]
+WantedBy=default.target
