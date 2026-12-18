@@ -13,7 +13,8 @@ Este guia cobre o deploy em produção com Podman Pod rootless (recomendado), o 
 | `entrypoint-bridge.sh` | Entrypoint dedicado do container `bridge` |
 | `entrypoint-app.sh` | Entrypoint dedicado do container `app` |
 | `entrypoint.sh` | Entrypoint unificado do target `all-in-one` |
-| `deploy/podman/` | Templates `systemd --user` para Podman Pod rootless |
+| `deploy/podman/` | Templates `systemd --user` clássicos para Podman Pod rootless (fallback/build local) |
+| `deploy/quadlet/` | Quadlets (`systemd --user` nativo) usando imagens do GHCR — ver [`deploy/quadlet/README.md`](deploy/quadlet/README.md) |
 | `docker-compose.yml` | Serviço unificado para Docker Compose |
 | `.env.example` | Modelo de variáveis de ambiente |
 
@@ -130,6 +131,30 @@ Para automatizar deploys quando `origin/master` avançar, inspecione `git diff -
 - se houver mudança em `whatsmeow-bridge/`, `Dockerfile` ou `entrypoint-bridge.sh`, reconstrua `--target bridge` e reinicie `amelie-bridge.service`;
 - se houver mudança em `src/`, `config/`, `gleam.toml`, `manifest.toml`, `Dockerfile` ou `entrypoint-app.sh`, reconstrua `--target app` e reinicie `amelie-app.service`;
 - se o diff alterar apenas documentação, atualize o repositório sem reiniciar containers.
+
+## Deploy com Quadlet (imagens do GHCR)
+
+Alternativa ao build local: os Quadlets em `deploy/quadlet/` geram as mesmas
+units (`amelie-pod`, `amelie-app`, `amelie-bridge`) diretamente pelo systemd,
+com `Image=ghcr.io/manelsen/...` — sem `podman build` e sem `podman tag`.
+Requer Podman >= 4.4 (validado no 5.7).
+
+```bash
+mkdir -p ~/.config/containers/systemd
+cp deploy/quadlet/*.pod deploy/quadlet/*.container ~/.config/containers/systemd/
+systemctl --user daemon-reload
+systemctl --user cat amelie-app.service      # confere o ExecStart gerado
+systemctl --user start amelie-pod.service    # sobe pod + app + bridge
+```
+
+O `Image=` usa `:latest`: para atualizar, `podman pull ghcr.io/manelsen/amelie-app:latest`
+(ou `amelie-bridge`) e `systemctl --user restart`; fixe em `sha-<commit>` se
+quiser deploy reprodutível. Reinicie um container por vez enquanto o outro
+mantém o pod vivo; para os dois juntos, use
+`systemctl --user restart amelie-pod.service` (o pod usa `--exit-policy stop`).
+O `AutoUpdate=registry` fica comentado no arquivo.
+Diagnóstico, atualização e rollback para as units clássicas estão em
+[`deploy/quadlet/README.md`](deploy/quadlet/README.md).
 
 ## Deploy alternativo: Docker Compose
 
