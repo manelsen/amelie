@@ -1,0 +1,20 @@
+[Unit]
+Description=Podman Pod da Amélie (rede loopback compartilhada entre bridge e app)
+Wants=network-online.target
+After=network-online.target
+
+[Pod]
+PodName=amelie-pod
+# Apenas a porta do app é publicada, em loopback do host.
+PublishPort=127.0.0.1:4001:4000
+# Contorna falha de DNS em downloads de mídia do WhatsApp.
+AddHost=a.whatsapp.net:57.144.249.32
+# Mantém o UID do host dentro do pod rootless (bancos em db/ pertencem ao usuário).
+UserNS=keep-id
+
+[Service]
+# Spool de mídia em RAM; --read-only exige o diretório já criado e 0700.
+ExecStartPre=/bin/mkdir -p -m 0700 %t/amelie-media
+
+[Install]
+WantedBy=default.target
