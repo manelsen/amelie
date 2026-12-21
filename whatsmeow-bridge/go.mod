@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	go.mau.fi/whatsmeow v0.0.0-20261216173742-6986d8707c02
+	go.mau.fi/whatsmeow v0.0.0-20261221143223-c25a93527915
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.46.1
 )
