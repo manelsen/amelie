@@ -14,6 +14,9 @@ pub const timeout_saude_ms = 5000
 /// Chamadas leves (reações, sinais de digitação, polling rápido de status).
 pub const timeout_curto_ms = 10_000
 
+/// Deleção de arquivos remotos (ex.: DELETE na Gemini File API).
+pub const timeout_delecao_ms = 60_000
+
 /// Envios normais de mensagens (com folga para o pacer anti-ban da ponte),
 /// fetch de páginas e download de mídia.
 pub const timeout_envio_ms = 90_000
