@@ -16,6 +16,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `SECURITY.md` unificando política de segurança, isolamento em Podman Pod e histórico de auditoria (#114).
 
 ### Alterado
+- Diálogo livre em texto para todos os usuários em conversas privadas, sem exigir mídia prévia no histórico.
 - Alinhamento da ponte `whatsmeow-bridge` ao protocolo WhatsApp Web: `PresenceAvailable` ao conectar, `ChatPresencePaused` antes de `SendMessage`, pausas de leitura/reação, `MessageKey` de DM sem `Participant`, `DeviceProps` coerente e composing proporcional (#99, #103, #104).
 - Logs detalhados da rotina periódica de manutenção rebaixados para `DEBUG`, mantendo um único resumo em `INFO` (#109, #110).
 - `maxOutputTokens` dos resumos de bloco ampliado para 4096 (#93) e `tzdata` incluído na imagem final Alpine (#95).

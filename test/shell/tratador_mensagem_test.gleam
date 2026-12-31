@@ -61,7 +61,7 @@ pub fn tratar_texto_envia_para_whatsapp_test() {
   texto |> should.equal("resposta esperada")
 }
 
-pub fn tratar_texto_frio_sem_midia_orienta_usuario_test() {
+pub fn tratar_texto_frio_sem_midia_responde_ia_test() {
   let ref = process.new_subject()
   let msg = fixtures.mensagem_texto("me dá um conselho")
   let portas =
@@ -74,7 +74,7 @@ pub fn tratar_texto_frio_sem_midia_orienta_usuario_test() {
   received |> should.be_ok
   let assert Ok(#(chat_id, texto)) = received
   chat_id |> should.equal(fixtures.chat_id())
-  should.be_true(string.contains(texto, "especializada na análise"))
+  texto |> should.equal("resposta esperada")
 }
 
 pub fn tratar_texto_marca_transacao_entregue_test() {

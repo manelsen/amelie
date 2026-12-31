@@ -136,7 +136,7 @@ pub fn fluxo_telegram_conversa_ia_test() {
   |> should.equal("Olá! Sou a Amélie no Telegram. Como posso te ajudar hoje?")
 }
 
-pub fn fluxo_telegram_conversa_ia_sem_midia_orienta_test() {
+pub fn fluxo_telegram_conversa_ia_sem_midia_responde_test() {
   let ref_envio = process.new_subject()
   let cfg =
     config.Config(..fixtures.config_padrao(), chat_id: fixtures.id("tg:555444"))
@@ -158,7 +158,8 @@ pub fn fluxo_telegram_conversa_ia_sem_midia_orienta_test() {
 
   let assert Ok(#(chat_id, texto)) = process.receive(ref_envio, 1000)
   chat_id |> should.equal(fixtures.id("tg:555444"))
-  should.be_true(string.contains(texto, "especializada na análise"))
+  texto
+  |> should.equal("Olá! Sou a Amélie no Telegram. Como posso te ajudar hoje?")
 }
 
 pub fn parsear_evento_foto_alta_resolucao_test() {

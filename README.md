@@ -41,7 +41,7 @@ Encaminhe arquivos PDF ou texto para receber um resumo estruturado em tópicos, 
 
 ### Perguntas sobre mídias e leitura de links públicos
 
-A Amélie mantém foco em acessibilidade e análise de mídia. Você pode fazer perguntas de acompanhamento sobre imagens, áudios, vídeos e documentos enviados na conversa, ou enviar links públicos de artigos para leitura limpa. Mensagens de texto soltas sem contexto de mídia recebem uma orientação curta para enviar o arquivo desejado.
+A Amélie mantém foco em acessibilidade e análise de mídia, mas também aceita diálogo livre por texto em conversas privadas. Você pode fazer perguntas de acompanhamento sobre imagens, áudios, vídeos e documentos enviados na conversa, enviar links públicos de artigos para leitura limpa ou conversar diretamente por texto.
 
 ## Recursos de acessibilidade
 

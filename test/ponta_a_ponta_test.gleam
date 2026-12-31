@@ -308,23 +308,23 @@ pub fn foto_vai_a_ia_e_a_descricao_volta_pela_ponte_test() {
   esperar_turnos(portas, 2, 100) |> should.equal(2)
 }
 
-pub fn texto_solto_recebe_a_apresentacao_sem_chamar_a_ia_test() {
+pub fn texto_solto_chama_a_ia_e_responde_pela_ponte_test() {
   use conn <- sqlight.with_connection(":memory:")
   let ponte = iniciar_ponte()
-  // Se a IA fosse chamada, a resposta seria uma mensagem de erro.
   let portas =
     montar(
       conn,
       ponte,
-      portas_fake.despachante_ia_erro(erro.ia_invalida("não devia ser chamada")),
+      portas_fake.despachante_ia_ok("Resposta da IA para texto solto."),
     )
 
   chegar(webhook("M2", "Oi, tudo bem?"), portas)
 
-  let corpo = esperar_envio(ponte, "Eu sou a Amélie")
+  let corpo = esperar_envio(ponte, "Resposta da IA para texto solto.")
   // Responde citando a mensagem recebida.
   string.contains(corpo, "\"quoted_message_id\":\"M2\"") |> should.be_true
   let _ = esperar_status(conn, Entregue, 100)
+  esperar_turnos(portas, 2, 100) |> should.equal(2)
   Nil
 }
 

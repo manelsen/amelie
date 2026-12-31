@@ -68,8 +68,8 @@ pub const aviso_link_video_desativado =
 fn processar_texto(
   body: String,
   config: Config,
-  historico: List(Turno),
-  papel: Papel,
+  _historico: List(Turno),
+  _papel: Papel,
 ) -> Result(List(Acao), Erro) {
   // Verificar se é comando camuflado como texto (começa com ".")
   case validacao.parsear_comando(body) {
@@ -96,19 +96,8 @@ fn processar_texto(
               ])
           }
         option.None -> {
-          case papel == Administrador || tem_midia_no_historico(historico) {
-            True -> {
-              let prompt = montador.montar(texto_val, config)
-              Ok([GerarEEnviar(para: config.chat_id, prompt: prompt)])
-            }
-            False -> {
-              let msg_explicativa =
-                "👋 Olá! Eu sou a Amélie, especializada na análise e acessibilidade de mídias (áudios, imagens, vídeos e documentos).\n\n"
-                <> "Para iniciar uma conversa, envie uma mídia (áudio, foto, vídeo, figurinha ou documento) ou o link de uma página. "
-                <> "Não atuo como assistente geral de texto ou programação."
-              Ok([EnviarResposta(para: config.chat_id, corpo: msg_explicativa)])
-            }
-          }
+          let prompt = montador.montar(texto_val, config)
+          Ok([GerarEEnviar(para: config.chat_id, prompt: prompt)])
         }
       }
     }
