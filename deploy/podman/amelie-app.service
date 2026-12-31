@@ -24,8 +24,8 @@ ExecStart=/usr/bin/env podman run \
   -e ERL_CRASH_DUMP=/tmp/erl_crash.dump \
   -e WHATSMEOW_URL=http://127.0.0.1:8080 \
   -e MEDIA_TEMP_DIR=/run/amelie-media \
-  --env-file %h/git/amelie/.env.app \
-  -v %h/git/amelie/db/app:/data:rw \
+  --env-file %h/amelie/.env.app \
+  -v %h/amelie/db/app:/data:rw \
   -v %t/amelie-media:/run/amelie-media:rw \
   localhost/amelie-app:latest
 ExecStop=/usr/bin/env podman stop -t 20 amelie-app

@@ -25,8 +25,8 @@ ExecStart=/usr/bin/env podman run \
   -e BRIDGE_PORT=8080 \
   -e GLEAM_URL=http://127.0.0.1:4000/webhook \
   -e MEDIA_TEMP_DIR=/run/amelie-media \
-  --env-file %h/git/amelie/.env.bridge \
-  -v %h/git/amelie/db/bridge:/data/bridge:rw \
+  --env-file %h/amelie/.env.bridge \
+  -v %h/amelie/db/bridge:/data/bridge:rw \
   -v %t/amelie-media:/run/amelie-media:rw \
   localhost/amelie-bridge:latest
 ExecStop=/usr/bin/env podman stop -t 15 amelie-bridge

@@ -1,5 +1,9 @@
 # Deploy em Podman Pod rootless (`systemd --user`)
 
+> **Nota:** este é o fluxo clássico (build local + units escritas à mão), mantido
+> como fallback. Para instalar por imagens do GHCR com Quadlet, veja
+> [`deploy/quadlet/README.md`](../quadlet/README.md).
+
 Este arranjo separa o bridge Go (`amelie-bridge`) e a aplicação Gleam (`amelie-app`) em dois containers independentes dentro do mesmo Pod (`amelie-pod`):
 
 - **Rede loopback compartilhada.** O bridge escuta em `127.0.0.1:8080` e o app Gleam em `127.0.0.1:4000`. Apenas `127.0.0.1:4001 -> 4000` é publicado no host.
