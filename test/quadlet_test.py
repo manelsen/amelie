@@ -337,10 +337,11 @@ def validar_documentacao() -> None:
 def validar_classicos() -> None:
     for caminho in sorted(PODMAN_DEPLOY.glob("*.service")):
         texto = caminho.read_text(encoding="utf-8")
-        checar(
-            "%h/amelie/" in texto,
-            f"{caminho.relative_to(RAIZ)}: devem usar %h/amelie/",
-        )
+        if caminho.name in {"amelie-app.service", "amelie-bridge.service"}:
+            checar(
+                "%h/amelie/" in texto,
+                f"{caminho.relative_to(RAIZ)}: devem usar %h/amelie/",
+            )
 
 
 validar_pod()

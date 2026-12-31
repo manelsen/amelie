@@ -137,23 +137,26 @@ Para automatizar deploys quando `origin/master` avançar, inspecione `git diff -
 Alternativa ao build local: os Quadlets em `deploy/quadlet/` geram as mesmas
 units (`amelie-pod`, `amelie-app`, `amelie-bridge`) diretamente pelo systemd,
 com `Image=ghcr.io/manelsen/...` — sem `podman build` e sem `podman tag`.
-Requer Podman >= 4.4 (validado no 5.7).
+Requer Podman >= 5.0 (`.pod` e `Pod=`). Os arquivos assumem o repositório em
+`~/amelie` (`%h/amelie`); ajuste os caminhos se o clone estiver em outro lugar.
 
 ```bash
-mkdir -p ~/.config/containers/systemd
+mkdir -p ~/amelie/db/app ~/amelie/db/bridge ~/.config/containers/systemd
 cp deploy/quadlet/*.pod deploy/quadlet/*.container ~/.config/containers/systemd/
 systemctl --user daemon-reload
 systemctl --user cat amelie-app.service      # confere o ExecStart gerado
 systemctl --user start amelie-pod.service    # sobe pod + app + bridge
+loginctl enable-linger "$USER"
 ```
 
-O `Image=` usa `:latest`: para atualizar, `podman pull ghcr.io/manelsen/amelie-app:latest`
-(ou `amelie-bridge`) e `systemctl --user restart`; fixe em `sha-<commit>` se
-quiser deploy reprodutível. Reinicie um container por vez enquanto o outro
-mantém o pod vivo; para os dois juntos, use
-`systemctl --user restart amelie-pod.service` (o pod usa `--exit-policy stop`).
-O `AutoUpdate=registry` fica comentado no arquivo.
-Diagnóstico, atualização e rollback para as units clássicas estão em
+O `Image=` usa `:latest`: para atualizar, preserve a imagem anterior como
+`rollback` antes do `podman pull`, valide o deploy e só depois descarte a
+imagem antiga. Fixe em `sha-<commit>` se quiser deploy reprodutível. Reinicie
+um container por vez enquanto o outro mantém o pod vivo; para os dois juntos,
+use `systemctl --user restart amelie-pod.service` (o pod usa
+`--exit-policy stop`). O `AutoUpdate=registry` fica comentado no arquivo e
+depende do `podman-auto-update.timer` e de linger. Diagnóstico, atualização,
+rollback e fallback para as units clássicas estão em
 [`deploy/quadlet/README.md`](deploy/quadlet/README.md).
 
 ## Deploy alternativo: Docker Compose

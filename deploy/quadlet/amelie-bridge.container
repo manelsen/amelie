@@ -19,8 +19,8 @@ Environment=BRIDGE_HOST=127.0.0.1
 Environment=BRIDGE_PORT=8080
 Environment=GLEAM_URL=http://127.0.0.1:4000/webhook
 Environment=MEDIA_TEMP_DIR=/run/amelie-media
-EnvironmentFile=%h/git/amelie/.env.bridge
-Volume=%h/git/amelie/db/bridge:/data/bridge:rw
+EnvironmentFile=%h/amelie/.env.bridge
+Volume=%h/amelie/db/bridge:/data/bridge:rw
 Volume=%t/amelie-media:/run/amelie-media:rw
 StopTimeout=15
 # Depois de validar o deploy manual, descomente para autoatualização:
