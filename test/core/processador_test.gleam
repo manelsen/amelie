@@ -371,14 +371,14 @@ pub fn processar_url_preserva_parenteses_com_par_test() {
 
 pub fn boas_vindas_nao_sugere_link_de_video_desativado_test() {
   let msg = fixtures.mensagem_texto("Oi")
-  let assert Ok([EnviarResposta(_, corpo)]) =
+  let assert Ok([GerarEEnviar(para: _, prompt: prompt)]) =
     processador.processar(
       msg,
       fixtures.config_padrao(),
       [],
       processador.UsuarioComum,
     )
-  string.contains(corpo, "link de vídeo") |> should.be_false
+  string.contains(prompt, "link de vídeo") |> should.be_false
 }
 
 pub fn tem_midia_no_historico_reconhece_documento_e_sticker_da_ia_test() {
