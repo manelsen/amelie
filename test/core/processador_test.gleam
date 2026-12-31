@@ -9,14 +9,13 @@ import gleam/string
 import gleeunit/should
 import helpers/fixtures
 
-pub fn processar_texto_frio_sem_midia_orienta_usuario_test() {
+pub fn processar_texto_frio_sem_midia_responde_com_ia_test() {
   let msg = fixtures.mensagem_texto("Olá, tudo bem?")
   let cfg = fixtures.config_padrao()
   let result = processador.processar(msg, cfg, [], processador.UsuarioComum)
   result |> should.be_ok
-  let assert Ok([EnviarResposta(para: _, corpo: corpo)]) = result
-  string.contains(corpo, "especializada na análise e acessibilidade de mídias")
-  |> should.be_true
+  let assert Ok([GerarEEnviar(para: _, prompt: prompt)]) = result
+  string.contains(prompt, "Olá, tudo bem?") |> should.be_true
 }
 
 pub fn processar_texto_com_midia_no_historico_test() {
@@ -37,14 +36,13 @@ pub fn processar_texto_admin_sem_midia_no_historico_responde_com_ia_test() {
   string.contains(prompt, "Pergunta direta do admin") |> should.be_true
 }
 
-pub fn processar_texto_usuario_comum_com_marcador_no_historico_nao_destrava_test() {
+pub fn processar_texto_usuario_comum_com_marcador_no_historico_responde_com_ia_test() {
   let msg = fixtures.mensagem_texto("Pergunta comum")
   let cfg = fixtures.config_padrao()
   let hist = [mensagem.TurnoUsuario("[admin]")]
   let result = processador.processar(msg, cfg, hist, processador.UsuarioComum)
-  let assert Ok([EnviarResposta(para: _, corpo: corpo)]) = result
-  string.contains(corpo, "especializada na análise e acessibilidade de mídias")
-  |> should.be_true
+  let assert Ok([GerarEEnviar(para: _, prompt: prompt)]) = result
+  string.contains(prompt, "Pergunta comum") |> should.be_true
 }
 
 pub fn processar_texto_vazio_retorna_erro_test() {
